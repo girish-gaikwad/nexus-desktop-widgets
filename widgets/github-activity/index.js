@@ -4,6 +4,7 @@ import St from 'gi://St';
 import Cairo from 'gi://cairo';
 import { boxLayoutProps } from '../../utils/compatibility.js';
 import { parseHexColor } from '../../themes/tokens.js';
+import { createMonoMeta, createStatusPill, setEllipsize } from '../common.js';
 import { fetchJson } from '../../utils/http.js';
 import { getCacheDir, readJsonFile, writeJsonAtomic } from '../../utils/filesystem.js';
 
@@ -12,16 +13,16 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const githubActivityDefinition = {
     id: 'github-activity',
     name: 'GitHub Activity',
-    description: 'GitHub contribution heatmap, commit count, and sync timestamp.',
+    description: 'Contribution heatmap, commit count, and recent repository activity.',
     category: 'workspace',
     icon: 'system-users-symbolic',
     defaultSpan: { colSpan: 4, rowSpan: 2 },
-    minSpan: { colSpan: 3, rowSpan: 2 },
+    minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 6, rowSpan: 4 },
     defaultSettings: {
         username: 'torvalds',
         refreshMinutes: 30,
-        useGitHubGreen: false,
+        useGitHubGreen: true,
         token: '',
     },
     configSchema: {
@@ -33,6 +34,7 @@ export const githubActivityDefinition = {
     create(ctx) {
         let timerId = 0;
         let contributions = [];
+        let recentEvents = [];
         let totalCommits = 0;
         let syncedAt = '--:--';
         let lastParams = null;
@@ -43,6 +45,7 @@ export const githubActivityDefinition = {
             const cached = readJsonFile(cachePath, null);
             if (cached?.contributions) {
                 contributions = cached.contributions;
+                recentEvents = cached.recentEvents || [];
                 totalCommits = cached.totalCommits || 0;
                 syncedAt = cached.syncedAt || '--:--';
             }
@@ -55,22 +58,30 @@ export const githubActivityDefinition = {
             try {
                 const data = await fetchJson(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last`);
                 if (Array.isArray(data?.contributions)) {
-                    // Last 22 weeks (154 days)
                     contributions = data.contributions.slice(-154);
                     totalCommits = contributions.reduce((acc, c) => acc + (c.count || 0), 0);
                     const now = GLib.DateTime.new_now_local();
                     syncedAt = now.format('%H:%M');
-                    writeJsonAtomic(cachePath, { contributions, totalCommits, syncedAt });
                 }
             } catch (_e) {
-                // Keep cached data on network failure
+                // Keep cached
             }
+            try {
+                const headers = s.token ? { Authorization: `Bearer ${s.token}` } : {};
+                const evts = await fetchJson(`https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=3`, headers);
+                if (Array.isArray(evts)) {
+                    recentEvents = evts.map(e => `${String(e.type || '').replace('Event', '')} • ${e.repo?.name || ''}`);
+                }
+            } catch (_e) {
+                // Optional feed
+            }
+            writeJsonAtomic(cachePath, { contributions, recentEvents, totalCommits, syncedAt });
             if (lastParams) {
                 render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
             }
         };
 
-        const paintHeatmap = (area, tokens, useGreen) => {
+        const paintHeatmap = (area, tokens, useGreen, colsCount) => {
             const [w, h] = area.get_surface_size();
             if (w <= 0 || h <= 0) return;
             const cr = area.get_context();
@@ -83,10 +94,11 @@ export const githubActivityDefinition = {
             const [ar, ag, ab] = parseHexColor(tokens.accent);
             const [tr, tg, tb] = parseHexColor(tokens.textPrimary);
 
-            const cols = 22;
+            const cols = colsCount;
             const rows = 7;
-            const labelW = 24;
-            const headerH = 14;
+            const showLabels = cols >= 16;
+            const labelW = showLabels ? 24 : 0;
+            const headerH = showLabels ? 14 : 0;
             const gridW = Math.max(40, w - labelW);
             const gridH = Math.max(30, h - headerH);
             const gap = 3;
@@ -95,25 +107,25 @@ export const githubActivityDefinition = {
                 Math.floor((gridH - (rows - 1) * gap) / rows)
             ));
 
-            // Day labels (Mon, Wed, Fri)
-            cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, 0.55);
-            cr.setFontSize(9);
-            for (const [rIdx, label] of [[1, 'Mon'], [3, 'Wed'], [5, 'Fri']]) {
-                cr.moveTo(0, headerH + rIdx * (cellSize + gap) + cellSize - 1);
-                cr.showText(label);
-            }
+            if (showLabels) {
+                cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, 0.55);
+                cr.setFontSize(9);
+                for (const [rIdx, label] of [[1, 'Mon'], [3, 'Wed'], [5, 'Fri']]) {
+                    cr.moveTo(0, headerH + rIdx * (cellSize + gap) + cellSize - 1);
+                    cr.showText(label);
+                }
 
-            // Month labels
-            const today = GLib.DateTime.new_now_local();
-            let lastMonth = -1;
-            for (let c = 0; c < cols; c++) {
-                const daysAgo = (cols - 1 - c) * 7;
-                const dt = today.add_days(-daysAgo);
-                const m = dt.get_month() - 1;
-                if (m !== lastMonth) {
-                    lastMonth = m;
-                    cr.moveTo(labelW + c * (cellSize + gap), 10);
-                    cr.showText(MONTHS[m] || '');
+                const today = GLib.DateTime.new_now_local();
+                let lastMonth = -1;
+                for (let c = 0; c < cols; c++) {
+                    const daysAgo = (cols - 1 - c) * 7;
+                    const dt = today.add_days(-daysAgo);
+                    const m = dt.get_month() - 1;
+                    if (m !== lastMonth) {
+                        lastMonth = m;
+                        cr.moveTo(labelW + c * (cellSize + gap), 10);
+                        cr.showText(MONTHS[m] || '');
+                    }
                 }
             }
 
@@ -124,19 +136,20 @@ export const githubActivityDefinition = {
                 [0.22, 0.83, 0.33],
             ];
 
+            const slice = contributions.slice(-(cols * 7));
             for (let c = 0; c < cols; c++) {
                 for (let r = 0; r < rows; r++) {
                     const idx = c * 7 + r;
-                    const entry = contributions[idx];
+                    const entry = slice[idx];
                     const level = entry ? Math.min(4, entry.level || 0) : 0;
                     const x = labelW + c * (cellSize + gap);
                     const y = headerH + r * (cellSize + gap);
 
                     if (level === 0) {
-                        cr.setSourceRGBA(1, 1, 1, 0.10);
-                    } else if (useGreen) {
+                        cr.setSourceRGBA(1, 1, 1, 0.09);
+                    } else if (useGreen && !tokens.tintEnabled) {
                         const [gr, gg, gb] = greenPalette[level - 1];
-                        cr.setSourceRGBA(gr, gg, gb, 0.95);
+                        cr.setSourceRGBA(gr, gg, gb, 0.96);
                     } else {
                         const alpha = 0.25 + level * 0.19;
                         cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, alpha);
@@ -149,53 +162,58 @@ export const githubActivityDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens, settings } = params;
+            const { tokens, settings, sizeMode } = params;
             ctx.contentBox.destroy_all_children();
 
             const top = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'margin-bottom: 4px;',
+                style: 'margin-bottom: 4px; spacing: 6px;',
             }));
             top.add_child(new St.Icon({
                 icon_name: 'avatar-default-symbolic',
-                icon_size: 16,
-                style: `color: ${tokens.accent}; margin-right: 6px;`,
+                icon_size: 15,
+                style: `color: ${tokens.accent};`,
             }));
-            top.add_child(new St.Label({
-                text: settings.username || 'github',
+            top.add_child(setEllipsize(new St.Label({
+                text: `@${settings.username || 'github'}`,
                 x_expand: true,
                 style: `font-size: 12px; font-weight: 700; color: ${tokens.textPrimary};`,
-            }));
-            top.add_child(new St.Label({
-                text: `${totalCommits} commits`,
-                style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
-            }));
+            })));
+            top.add_child(createStatusPill(`${totalCommits}`, tokens));
             ctx.contentBox.add_child(top);
 
+            const colsCount = sizeMode === 'compact' ? 10 : sizeMode === 'expanded' ? 22 : 18;
             const canvas = new St.DrawingArea({
                 x_expand: true,
                 y_expand: true,
-                style: 'min-height: 92px;',
+                style: `min-height: ${sizeMode === 'compact' ? 58 : 88}px;`,
             });
-            canvas.connect('repaint', (area) => paintHeatmap(area, tokens, Boolean(settings.useGitHubGreen)));
+            canvas.connect('repaint', (area) => paintHeatmap(area, tokens, Boolean(settings.useGitHubGreen), colsCount));
             ctx.contentBox.add_child(canvas);
 
-            const footer = new St.BoxLayout(boxLayoutProps({
-                vertical: false,
-                y_align: Clutter.ActorAlign.CENTER,
-                style: 'margin-top: 4px;',
-            }));
-            footer.add_child(new St.Label({
-                text: `Synced ${syncedAt}`,
-                x_expand: true,
-                style: `font-size: 10px; color: ${tokens.textMuted};`,
-            }));
-            footer.add_child(new St.Label({
-                text: 'Less  ▪ ▪ ▪ ▪ ▪  More',
-                style: `font-size: 10px; color: ${tokens.textMuted};`,
-            }));
-            ctx.contentBox.add_child(footer);
+            if (sizeMode === 'expanded' && recentEvents.length > 0) {
+                const feed = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    style: `spacing: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid ${tokens.borderSubtle};`,
+                }));
+                for (const ev of recentEvents.slice(0, 2)) {
+                    feed.add_child(createMonoMeta(ev, tokens, 10));
+                }
+                ctx.contentBox.add_child(feed);
+            }
+
+            if (sizeMode !== 'compact') {
+                const footer = new St.BoxLayout(boxLayoutProps({
+                    vertical: false,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: 'margin-top: 4px;',
+                }));
+                footer.add_child(createMonoMeta(`Synced ${syncedAt}`, tokens, 10));
+                footer.add_child(new St.Widget({ x_expand: true }));
+                footer.add_child(createMonoMeta('Less ▪▪▪▪▪ More', tokens, 10));
+                ctx.contentBox.add_child(footer);
+            }
         };
 
         const startTimer = () => {
@@ -208,17 +226,9 @@ export const githubActivityDefinition = {
         };
 
         return {
-            mount: () => {
-                loadCache();
-                fetchContributions();
-                startTimer();
-            },
+            mount: () => { loadCache(); fetchContributions(); startTimer(); },
             render,
-            configure: (p) => {
-                render(p);
-                fetchContributions();
-                startTimer();
-            },
+            configure: (p) => { render(p); fetchContributions(); startTimer(); },
             onThemeChanged: () => { if (lastParams) render({ ...lastParams, tokens: ctx.getTokens() }); },
             suspend: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },
             resume: startTimer,

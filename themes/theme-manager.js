@@ -57,6 +57,7 @@ export class ThemeManager {
 
         return resolveThemeTokens({
             preset,
+            widgetType: instanceRecord?.widgetType || null,
             isDark,
             globalTokens: {
                 opacity: this._settingsManager.getDouble('global-opacity'),

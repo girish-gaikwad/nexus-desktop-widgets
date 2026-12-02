@@ -4,24 +4,25 @@ import St from 'gi://St';
 import Cairo from 'gi://cairo';
 import { boxLayoutProps } from '../../utils/compatibility.js';
 import { parseHexColor } from '../../themes/tokens.js';
+import { createStatusPill, setEllipsize } from '../common.js';
 
 export const clockDefinition = {
     id: 'clock',
     name: 'Clock',
-    description: 'Digital clock with 60-tick perimeter ring or analog dial.',
+    description: 'Adaptive timepiece with Digital Ring, Analog, Editorial, and Technical styles.',
     category: 'time',
     icon: 'preferences-system-time-symbolic',
     defaultSpan: { colSpan: 2, rowSpan: 2 },
     minSpan: { colSpan: 1, rowSpan: 1 },
-    maxSpan: { colSpan: 4, rowSpan: 4 },
+    maxSpan: { colSpan: 5, rowSpan: 4 },
     defaultSettings: {
-        mode: 'digital', // 'digital' | 'analog'
+        mode: 'digital', // 'digital' | 'analog' | 'editorial' | 'technical'
         is24Hour: true,
         showSeconds: true,
-        showDate: false,
+        showDate: true,
     },
     configSchema: {
-        mode: { type: 'enum', label: 'Style', options: ['digital', 'analog'] },
+        mode: { type: 'enum', label: 'Style', options: ['digital', 'analog', 'editorial', 'technical'] },
         is24Hour: { type: 'boolean', label: '24-Hour Format' },
         showSeconds: { type: 'boolean', label: 'Show Seconds' },
         showDate: { type: 'boolean', label: 'Show Date' },
@@ -29,6 +30,7 @@ export const clockDefinition = {
     create(ctx) {
         let timerId = 0;
         let timeLbl = null;
+        let secLbl = null;
         let dateLbl = null;
         let canvas = null;
         let lastParams = null;
@@ -36,13 +38,12 @@ export const clockDefinition = {
         const paintPerimeterTicks = (cr, w, h, sec, tokens) => {
             const [tr, tg, tb] = parseHexColor(tokens.textPrimary);
             const [ar, ag, ab] = parseHexColor(tokens.accent);
-            const pad = 6;
+            const pad = 5;
             const rw = Math.max(20, w - pad * 2);
             const rh = Math.max(20, h - pad * 2);
-            const r = Math.min(16, rw * 0.2, rh * 0.2);
+            const r = Math.min(14, rw * 0.2, rh * 0.2);
 
             const sampleRoundedRect = (t) => {
-                // Parameterize perimeter [0, 1) clockwise starting at top-center
                 const straightW = Math.max(0, rw - 2 * r);
                 const straightH = Math.max(0, rh - 2 * r);
                 const arcLen = 0.5 * Math.PI * r;
@@ -85,18 +86,18 @@ export const clockDefinition = {
             for (let i = 0; i < 60; i++) {
                 const [px, py, nx, ny] = sampleRoundedRect(i / 60);
                 const isMajor = i % 5 === 0;
-                const len = isMajor ? 7 : 4.5;
+                const len = isMajor ? 6.5 : 4;
                 const dist = (sec - i + 60) % 60;
                 if (i === sec) {
                     cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 1.0);
                     cr.setLineWidth(2.2);
-                } else if (dist > 0 && dist <= 18) {
-                    const alpha = 0.72 * (1 - dist / 19);
+                } else if (dist > 0 && dist <= 16) {
+                    const alpha = 0.72 * (1 - dist / 17);
                     cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, Math.max(0.18, alpha));
-                    cr.setLineWidth(1.5);
+                    cr.setLineWidth(1.4);
                 } else {
-                    cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, isMajor ? 0.30 : 0.16);
-                    cr.setLineWidth(isMajor ? 1.5 : 1.1);
+                    cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, isMajor ? 0.28 : 0.14);
+                    cr.setLineWidth(isMajor ? 1.4 : 1.0);
                 }
                 cr.moveTo(px, py);
                 cr.lineTo(px - nx * len, py - ny * len);
@@ -108,30 +109,31 @@ export const clockDefinition = {
             const settings = ctx.getSettings();
             const now = GLib.DateTime.new_now_local();
             if (canvas) canvas.queue_repaint();
-            if (settings.mode !== 'analog' && timeLbl) {
+            if (timeLbl) {
                 const fmt = settings.is24Hour ? '%H:%M' : '%I:%M';
                 timeLbl.text = now.format(fmt).replace(/^0/, '');
             }
+            if (secLbl) {
+                secLbl.text = now.format(':%S');
+            }
             if (dateLbl) {
-                dateLbl.visible = Boolean(settings.showDate);
-                dateLbl.text = now.format('%a, %b %e');
+                dateLbl.text = settings.mode === 'editorial'
+                    ? now.format('%A, %B %e').toUpperCase()
+                    : now.format('%a, %b %e');
             }
             return GLib.SOURCE_CONTINUE;
         };
 
         const render = (params) => {
             lastParams = params;
-            const { sizeMode, tokens, settings } = params;
+            const { sizeMode, metrics, tokens, settings } = params;
             ctx.contentBox.destroy_all_children();
             timeLbl = null;
+            secLbl = null;
             dateLbl = null;
             canvas = null;
 
-            const root = new St.Widget({
-                x_expand: true,
-                y_expand: true,
-                layout_manager: new Clutter.BinLayout(),
-            });
+            const scale = metrics?.scale || 1.0;
 
             if (settings.mode === 'analog') {
                 canvas = new St.DrawingArea({ x_expand: true, y_expand: true });
@@ -177,14 +179,102 @@ export const clockDefinition = {
                     drawHand(((hr + min / 60) * Math.PI) / 6 - Math.PI / 2, r * 0.50, 3.2, [tr / 255, tg / 255, tb / 255, 0.96]);
                     drawHand(((min + sec / 60) * Math.PI) / 30 - Math.PI / 2, r * 0.74, 2.2, [tr / 255, tg / 255, tb / 255, 0.88]);
                     if (settings.showSeconds) {
-                        drawHand((sec * Math.PI) / 30 - Math.PI / 2, r * 0.84, 1.4, [ar / 255, ag / 255, ab / 255, 1.0]);
+                        drawHand((sec * Math.PI) / 30 - Math.PI / 2, r * 0.84, 1.5, [ar / 255, ag / 255, ab / 255, 1.0]);
                     }
                     cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 1.0);
-                    cr.arc(cx, cy, 3.2, 0, Math.PI * 2);
+                    cr.arc(cx, cy, 3.5, 0, Math.PI * 2);
                     cr.fill();
                 });
-                root.add_child(canvas);
-            } else {
+                ctx.contentBox.add_child(canvas);
+                return;
+            }
+
+            if (settings.mode === 'editorial') {
+                const box = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    x_expand: true,
+                    y_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: 'spacing: 4px;',
+                }));
+                dateLbl = setEllipsize(new St.Label({
+                    text: '',
+                    style: `font-family: "${tokens.monoFamily}"; font-size: 10px; font-weight: 700; letter-spacing: 1px; color: ${tokens.accent};`,
+                }));
+                box.add_child(dateLbl);
+
+                const row = new St.BoxLayout(boxLayoutProps({ vertical: false, y_align: Clutter.ActorAlign.END, style: 'spacing: 4px;' }));
+                const fSize = Math.round((sizeMode === 'compact' ? 28 : sizeMode === 'expanded' ? 50 : 38) * scale);
+                timeLbl = new St.Label({
+                    text: '9:49',
+                    style: `font-size: ${fSize}px; font-weight: 700; letter-spacing: -1.2px; color: ${tokens.textPrimary};`,
+                });
+                row.add_child(timeLbl);
+                if (settings.showSeconds && sizeMode !== 'compact') {
+                    secLbl = new St.Label({
+                        text: ':00',
+                        style: `font-family: "${tokens.monoFamily}"; font-size: 14px; font-weight: 600; color: ${tokens.textMuted}; margin-bottom: 6px;`,
+                    });
+                    row.add_child(secLbl);
+                }
+                box.add_child(row);
+                ctx.contentBox.add_child(box);
+                update();
+                return;
+            }
+
+            if (settings.mode === 'technical') {
+                const box = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    x_expand: true,
+                    y_expand: true,
+                    style: 'spacing: 6px;',
+                }));
+                const top = new St.BoxLayout(boxLayoutProps({ vertical: false, y_align: Clutter.ActorAlign.CENTER }));
+                top.add_child(createStatusPill('LOCAL', tokens));
+                top.add_child(new St.Widget({ x_expand: true }));
+                const tz = GLib.DateTime.new_now_local().get_timezone_abbreviation();
+                top.add_child(new St.Label({
+                    text: tz,
+                    style: `font-family: "${tokens.monoFamily}"; font-size: 10px; color: ${tokens.textMuted};`,
+                }));
+                box.add_child(top);
+                box.add_child(new St.Widget({ y_expand: true }));
+
+                const fSize = Math.round((sizeMode === 'compact' ? 24 : sizeMode === 'expanded' ? 42 : 32) * scale);
+                const tRow = new St.BoxLayout(boxLayoutProps({ vertical: false, y_align: Clutter.ActorAlign.END, style: 'spacing: 4px;' }));
+                timeLbl = new St.Label({
+                    text: '9:49',
+                    style: `font-family: "${tokens.monoFamily}"; font-size: ${fSize}px; font-weight: 700; color: ${tokens.textPrimary};`,
+                });
+                tRow.add_child(timeLbl);
+                if (settings.showSeconds) {
+                    secLbl = new St.Label({
+                        text: ':00',
+                        style: `font-family: "${tokens.monoFamily}"; font-size: ${Math.round(fSize * 0.45)}px; color: ${tokens.accent}; margin-bottom: 4px;`,
+                    });
+                    tRow.add_child(secLbl);
+                }
+                box.add_child(tRow);
+                if (settings.showDate && sizeMode !== 'compact') {
+                    dateLbl = setEllipsize(new St.Label({
+                        text: '',
+                        style: `font-family: "${tokens.monoFamily}"; font-size: 11px; color: ${tokens.textSecondary};`,
+                    }));
+                    box.add_child(dateLbl);
+                }
+                ctx.contentBox.add_child(box);
+                update();
+                return;
+            }
+
+            // Default 'digital': 60-tick perimeter ring + bold centered time
+            const root = new St.Widget({
+                x_expand: true,
+                y_expand: true,
+                layout_manager: new Clutter.BinLayout(),
+            });
+            if (sizeMode !== 'compact' && settings.showSeconds) {
                 canvas = new St.DrawingArea({ x_expand: true, y_expand: true });
                 canvas.connect('repaint', (area) => {
                     const [w, h] = area.get_surface_size();
@@ -194,37 +284,35 @@ export const clockDefinition = {
                     cr.setOperator(Cairo.Operator.CLEAR);
                     cr.paint();
                     cr.setOperator(Cairo.Operator.OVER);
-                    if (settings.showSeconds) {
-                        const now = GLib.DateTime.new_now_local();
-                        paintPerimeterTicks(cr, w, h, now.get_second(), tokens);
-                    }
+                    paintPerimeterTicks(cr, w, h, GLib.DateTime.new_now_local().get_second(), tokens);
                 });
                 root.add_child(canvas);
+            }
 
-                const centerBox = new St.BoxLayout(boxLayoutProps({
-                    vertical: true,
-                    x_expand: true,
-                    y_expand: true,
-                    x_align: Clutter.ActorAlign.CENTER,
-                    y_align: Clutter.ActorAlign.CENTER,
-                    style: 'spacing: 2px;',
-                }));
-                const fontSize = sizeMode === 'compact' ? 28 : sizeMode === 'expanded' ? 54 : 42;
-                timeLbl = new St.Label({
-                    text: '9:49',
-                    style: `font-size: ${fontSize}px; font-weight: 800; letter-spacing: -1px; color: ${tokens.textPrimary};`,
-                    x_align: Clutter.ActorAlign.CENTER,
-                });
-                dateLbl = new St.Label({
+            const centerBox = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                x_expand: true,
+                y_expand: true,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 2px;',
+            }));
+            const fontSize = Math.round((sizeMode === 'compact' ? 24 : sizeMode === 'expanded' ? 48 : 36) * scale);
+            timeLbl = new St.Label({
+                text: '9:49',
+                style: `font-size: ${fontSize}px; font-weight: 800; letter-spacing: -1px; color: ${tokens.textPrimary};`,
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            centerBox.add_child(timeLbl);
+            if (settings.showDate && sizeMode !== 'compact') {
+                dateLbl = setEllipsize(new St.Label({
                     text: '',
                     style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
                     x_align: Clutter.ActorAlign.CENTER,
-                });
-                centerBox.add_child(timeLbl);
+                }));
                 centerBox.add_child(dateLbl);
-                root.add_child(centerBox);
             }
-
+            root.add_child(centerBox);
             ctx.contentBox.add_child(root);
             update();
         };

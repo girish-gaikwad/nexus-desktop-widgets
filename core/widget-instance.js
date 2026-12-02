@@ -146,16 +146,42 @@ export class WidgetInstance {
     }
 
     _getRenderParams() {
+        const w = this.actor.width || 200;
+        const h = this.actor.height || 200;
+        const metrics = this.services.layoutEngine.computeResponsiveMetrics(w, h);
+        this._sizeMode = metrics.sizeMode;
         return {
-            width: this.actor.width,
-            height: this.actor.height,
-            sizeMode: this._sizeMode,
+            width: w,
+            height: h,
+            sizeMode: metrics.sizeMode,
+            isWide: metrics.isWide,
+            isTall: metrics.isTall,
+            metrics,
             tokens: this._tokens,
             settings: {
                 ...this.definition.defaultSettings,
                 ...(this.record.settings || {}),
             },
         };
+    }
+
+    handleLiveResize(width, height) {
+        if (isActorDestroyed(this.actor)) return;
+        const metrics = this.services.layoutEngine.computeResponsiveMetrics(width, height);
+        const prev = this._lastMetrics;
+        const changedBreakpoint = !prev
+            || prev.sizeMode !== metrics.sizeMode
+            || prev.isWide !== metrics.isWide
+            || prev.isTall !== metrics.isTall
+            || Math.abs(prev.width - width) >= 28
+            || Math.abs(prev.height - height) >= 28;
+
+        this._sizeMode = metrics.sizeMode;
+        if (changedBreakpoint && this._impl && typeof this._impl.render === 'function') {
+            this._lastMetrics = metrics;
+            this.applyTheme();
+            this._impl.render(this._getRenderParams());
+        }
     }
 
     updateGeometry() {
@@ -186,21 +212,25 @@ export class WidgetInstance {
         this.actor.set_position(rect.x, rect.y);
         this.actor.set_size(rect.width, rect.height);
 
-        const nextSizeMode = this.services.layoutEngine.classifySize(
-            this.record.colSpan,
-            this.record.rowSpan,
-            rect.width,
-            rect.height
-        );
-        const sizeChanged = nextSizeMode !== this._sizeMode;
-        this._sizeMode = nextSizeMode;
+        const metrics = this.services.layoutEngine.computeResponsiveMetrics(rect.width, rect.height);
+        const prev = this._lastMetrics;
+        const shouldReflow = !prev
+            || prev.sizeMode !== metrics.sizeMode
+            || prev.isWide !== metrics.isWide
+            || prev.isTall !== metrics.isTall
+            || Math.abs(prev.width - rect.width) >= 8
+            || Math.abs(prev.height - rect.height) >= 8;
+
+        this._sizeMode = metrics.sizeMode;
+        this._lastMetrics = metrics;
 
         if (this._glassBackdrop) {
             const tokens = this._tokens || this.services.themeManager.resolveForInstance(this.record);
             this._glassBackdrop.update(rect.x, rect.y, rect.width, rect.height, tokens.radius, tokens.glassMode);
         }
 
-        if (sizeChanged && this._impl && typeof this._impl.render === 'function') {
+        if (shouldReflow && this._impl && typeof this._impl.render === 'function') {
+            this.applyTheme();
             this._impl.render(this._getRenderParams());
         }
     }
@@ -209,6 +239,7 @@ export class WidgetInstance {
         if (isActorDestroyed(this.card)) return;
         const tokens = this.services.themeManager.resolveForInstance(this.record);
         this._tokens = tokens;
+        const pad = this._sizeMode === 'compact' ? 10 : this._sizeMode === 'expanded' ? 18 : 14;
 
         this.card.set_style([
             `background-color: ${tokens.surfaceBg}`,
@@ -217,7 +248,7 @@ export class WidgetInstance {
             `border-radius: ${tokens.radius}px`,
             `font-family: "${tokens.fontFamily}"`,
             `box-shadow: ${tokens.shadow}`,
-            `padding: ${this._sizeMode === 'compact' ? '10px' : '14px'}`,
+            `padding: ${pad}px`,
         ].join('; ') + ';');
 
         this._syncGlassBackdrop(tokens);

@@ -135,16 +135,33 @@ export class LayoutEngine {
 
     /**
      * Classifies widget size into 'compact', 'standard', or 'expanded'
-     * for responsive internal layout adaptation.
+     * strictly from allocated pixel dimensions for responsive reflow.
      */
-    classifySize(colSpan, rowSpan, width, height) {
-        const area = colSpan * rowSpan;
-        if (area <= 2 || width < 210 || height < 150) {
+    classifySize(_colSpan, _rowSpan, width, height) {
+        const w = Number(width) || 0;
+        const h = Number(height) || 0;
+        if (w < 220 || h < 145) {
             return 'compact';
         }
-        if (area >= 6 || (width >= 340 && height >= 260)) {
+        if ((w >= 340 && h >= 210) || w >= 400 || h >= 290) {
             return 'expanded';
         }
         return 'standard';
+    }
+
+    /**
+     * Computes responsive layout metrics from allocated pixel dimensions.
+     */
+    computeResponsiveMetrics(width, height) {
+        const w = Math.max(60, Number(width) || 180);
+        const h = Math.max(60, Number(height) || 180);
+        const sizeMode = this.classifySize(0, 0, w, h);
+        const isWide = w >= h * 1.35 && w >= 240;
+        const isTall = h >= w * 1.25 && h >= 210;
+        const padding = sizeMode === 'compact' ? 10 : sizeMode === 'expanded' ? 18 : 14;
+        const innerW = Math.max(40, w - padding * 2);
+        const innerH = Math.max(40, h - padding * 2);
+        const scale = Math.max(0.80, Math.min(1.35, Math.min(w / 260, h / 180)));
+        return { width: w, height: h, innerW, innerH, sizeMode, isWide, isTall, padding, scale };
     }
 }

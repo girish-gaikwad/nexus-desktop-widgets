@@ -3,16 +3,17 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { boxLayoutProps } from '../../utils/compatibility.js';
+import { createCircularProgress, createIconButton, createStatusPill } from '../common.js';
 
 export const pomodoroDefinition = {
     id: 'pomodoro',
     name: 'Pomodoro',
-    description: 'Focus & break timer with segmented mode switch and session counter.',
+    description: 'Focus timer with circular progress, segmented states, and session tracking.',
     category: 'time',
     icon: 'alarm-symbolic',
     defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
-    maxSpan: { colSpan: 4, rowSpan: 4 },
+    maxSpan: { colSpan: 5, rowSpan: 4 },
     defaultSettings: {
         workMinutes: 25,
         shortBreakMinutes: 5,
@@ -24,7 +25,7 @@ export const pomodoroDefinition = {
         longBreakMinutes: { type: 'int', label: 'Long Break (min)', min: 5, max: 60 },
     },
     create(ctx) {
-        let mode = 'work'; // 'work' | 'short' | 'long'
+        let mode = 'work';
         let running = false;
         let sessions = 0;
         let remainingSec = (ctx.getSettings().workMinutes || 25) * 60;
@@ -32,6 +33,7 @@ export const pomodoroDefinition = {
         let timeLbl = null;
         let statusLbl = null;
         let startBtnLbl = null;
+        let ring = null;
         let lastParams = null;
 
         const durationFor = (m) => {
@@ -49,8 +51,9 @@ export const pomodoroDefinition = {
 
         const syncDisplay = () => {
             if (timeLbl) timeLbl.text = formatSec(remainingSec);
-            if (statusLbl) statusLbl.text = `Completed: ${sessions} / 4`;
+            if (statusLbl) statusLbl.text = `${sessions % 4}/4`;
             if (startBtnLbl) startBtnLbl.text = running ? 'Pause' : 'Start';
+            if (ring) ring.queue_repaint();
         };
 
         const tick = () => {
@@ -76,94 +79,153 @@ export const pomodoroDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens } = params;
+            const { sizeMode, isWide, tokens } = params;
             ctx.contentBox.destroy_all_children();
+            ring = null;
+            timeLbl = null;
+            statusLbl = null;
+            startBtnLbl = null;
 
-            // Segmented Focus | Break pill bar
+            const getFrac = () => {
+                const total = Math.max(1, durationFor(mode));
+                return (total - remainingSec) / total;
+            };
+
+            if (sizeMode === 'compact') {
+                const box = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    x_expand: true,
+                    y_expand: true,
+                    x_align: Clutter.ActorAlign.CENTER,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: 'spacing: 6px;',
+                }));
+                const stack = new St.Widget({
+                    width: 82,
+                    height: 82,
+                    layout_manager: new Clutter.BinLayout(),
+                });
+                ring = createCircularProgress(getFrac, tokens, { size: 82, lineWidth: 5 });
+                timeLbl = new St.Label({
+                    text: formatSec(remainingSec),
+                    style: `font-family: "${tokens.monoFamily}"; font-size: 16px; font-weight: 800; color: ${tokens.textPrimary};`,
+                    x_align: Clutter.ActorAlign.CENTER,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                stack.add_child(ring);
+                stack.add_child(timeLbl);
+                box.add_child(stack);
+
+                const ctrl = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'spacing: 8px;' }));
+                ctrl.add_child(createIconButton(
+                    running ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic',
+                    tokens,
+                    () => {
+                        running = !running;
+                        render({ ...lastParams, tokens: ctx.getTokens() });
+                    },
+                    { size: 15, accent: true }
+                ));
+                ctrl.add_child(createIconButton('view-refresh-symbolic', tokens, () => {
+                    running = false;
+                    remainingSec = durationFor(mode);
+                    syncDisplay();
+                }, { size: 14 }));
+                box.add_child(ctrl);
+                ctx.contentBox.add_child(box);
+                return;
+            }
+
+            // Standard / Expanded layout
+            const topRow = new St.BoxLayout(boxLayoutProps({
+                vertical: false,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 6px;',
+            }));
+
             const segBar = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
-                x_align: Clutter.ActorAlign.CENTER,
-                style: 'background-color: rgba(255,255,255,0.06); border-radius: 10px; padding: 3px; spacing: 4px;',
+                style: `background-color: ${tokens.elevatedBg}; border-radius: 9px; padding: 3px; spacing: 3px;`,
             }));
-
-            const focusBtn = new St.Button({
-                style: mode === 'work'
-                    ? `background-color: rgba(255,255,255,0.14); color: ${tokens.textPrimary}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 700;`
-                    : `color: ${tokens.textMuted}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 600;`,
-                child: new St.Label({ text: 'Focus' }),
-            });
-            focusBtn.connect('clicked', () => {
-                running = false;
-                mode = 'work';
-                remainingSec = durationFor(mode);
+            const makeSeg = (label, active, onClick) => {
+                const b = new St.Button({
+                    style: active
+                        ? `background-color: ${tokens.accentSoft}; color: ${tokens.accent}; border-radius: 7px; padding: 3px 12px; font-size: 11px; font-weight: 700;`
+                        : `color: ${tokens.textMuted}; border-radius: 7px; padding: 3px 12px; font-size: 11px; font-weight: 600;`,
+                    child: new St.Label({ text: label }),
+                });
+                b.connect('clicked', onClick);
+                return b;
+            };
+            segBar.add_child(makeSeg('Focus', mode === 'work', () => {
+                running = false; mode = 'work'; remainingSec = durationFor(mode);
                 render({ ...lastParams, tokens: ctx.getTokens() });
-            });
-
-            const breakBtn = new St.Button({
-                style: mode !== 'work'
-                    ? `background-color: rgba(255,255,255,0.14); color: ${tokens.textPrimary}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 700;`
-                    : `color: ${tokens.textMuted}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 600;`,
-                child: new St.Label({ text: 'Break' }),
-            });
-            breakBtn.connect('clicked', () => {
-                running = false;
-                mode = 'short';
-                remainingSec = durationFor(mode);
+            }));
+            segBar.add_child(makeSeg('Break', mode !== 'work', () => {
+                running = false; mode = 'short'; remainingSec = durationFor(mode);
                 render({ ...lastParams, tokens: ctx.getTokens() });
-            });
-
-            segBar.add_child(focusBtn);
-            segBar.add_child(breakBtn);
-            ctx.contentBox.add_child(segBar);
+            }));
+            topRow.add_child(segBar);
+            topRow.add_child(new St.Widget({ x_expand: true }));
+            statusLbl = createStatusPill(`${sessions % 4}/4`, tokens);
+            topRow.add_child(statusLbl);
+            ctx.contentBox.add_child(topRow);
 
             const body = new St.BoxLayout(boxLayoutProps({
-                vertical: false,
+                vertical: !isWide,
+                x_expand: true,
                 y_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 12px; margin-top: 6px;',
+                style: isWide ? 'spacing: 16px; margin-top: 6px;' : 'spacing: 8px; margin-top: 6px;',
             }));
 
-            const left = new St.BoxLayout(boxLayoutProps({ vertical: true, x_expand: true }));
-            left.add_child(new St.Label({
-                text: mode === 'work' ? 'Focus' : 'Break',
-                style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
-            }));
+            const ringSize = sizeMode === 'expanded' ? 100 : 78;
+            const ringStack = new St.Widget({
+                width: ringSize,
+                height: ringSize,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+                layout_manager: new Clutter.BinLayout(),
+            });
+            ring = createCircularProgress(getFrac, tokens, { size: ringSize, lineWidth: 5.5 });
             timeLbl = new St.Label({
                 text: formatSec(remainingSec),
-                style: `font-size: 28px; font-weight: 800; color: ${tokens.textPrimary};`,
-            });
-            left.add_child(timeLbl);
-
-            statusLbl = new St.Label({
-                text: `Completed: ${sessions} / 4`,
-                style: `font-size: 11px; color: ${tokens.textMuted};`,
-                y_align: Clutter.ActorAlign.START,
-            });
-
-            body.add_child(left);
-            body.add_child(statusLbl);
-            ctx.contentBox.add_child(body);
-
-            const actions = new St.BoxLayout(boxLayoutProps({
-                vertical: false,
+                style: `font-family: "${tokens.monoFamily}"; font-size: ${sizeMode === 'expanded' ? 20 : 16}px; font-weight: 800; color: ${tokens.textPrimary};`,
                 x_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 8px; margin-top: 4px;',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            ringStack.add_child(ring);
+            ringStack.add_child(timeLbl);
+            body.add_child(ringStack);
+
+            const rightCol = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 8px;',
             }));
 
+            if (sizeMode === 'expanded') {
+                rightCol.add_child(new St.Label({
+                    text: mode === 'work' ? 'Deep Work Session' : mode === 'long' ? 'Long Recovery' : 'Short Break',
+                    style: `font-size: 12px; font-weight: 600; color: ${tokens.textSecondary};`,
+                }));
+            }
+
+            const actions = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'spacing: 8px;' }));
             startBtnLbl = new St.Label({ text: running ? 'Pause' : 'Start' });
             const startBtn = new St.Button({
                 x_expand: true,
-                style: `background-color: ${tokens.accent}; color: #111315; border-radius: 10px; padding: 7px 18px; font-size: 12px; font-weight: 700;`,
+                style: `background-color: ${tokens.accent}; color: #101114; border-radius: 10px; padding: 7px 14px; font-size: 12px; font-weight: 700;`,
                 child: startBtnLbl,
             });
             startBtn.connect('clicked', () => {
                 running = !running;
                 syncDisplay();
             });
-
             const resetBtn = new St.Button({
                 x_expand: true,
-                style: `background-color: rgba(255,255,255,0.08); color: ${tokens.textPrimary}; border-radius: 10px; padding: 7px 18px; font-size: 12px; font-weight: 600;`,
+                style: `background-color: ${tokens.elevatedBg}; color: ${tokens.textPrimary}; border: 1px solid ${tokens.borderSubtle}; border-radius: 10px; padding: 7px 14px; font-size: 12px; font-weight: 600;`,
                 child: new St.Label({ text: 'Reset' }),
             });
             resetBtn.connect('clicked', () => {
@@ -171,11 +233,12 @@ export const pomodoroDefinition = {
                 remainingSec = durationFor(mode);
                 syncDisplay();
             });
-
             actions.add_child(startBtn);
             actions.add_child(resetBtn);
-            ctx.contentBox.add_child(actions);
-            syncDisplay();
+            rightCol.add_child(actions);
+
+            body.add_child(rightCol);
+            ctx.contentBox.add_child(body);
         };
 
         const startTimer = () => {

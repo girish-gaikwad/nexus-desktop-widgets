@@ -1,12 +1,12 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader } from '../common.js';
+import { createHeader, createMonoMeta, createStatusPill } from '../common.js';
 
 export const quickNotesDefinition = {
     id: 'quick-notes',
     name: 'Quick Notes',
-    description: 'Multi-note scratchpad with automatic saving and scrollable editor.',
+    description: 'Clean writing surface with multiple notes and automatic saving.',
     category: 'workspace',
     icon: 'accessories-text-editor-symbolic',
     defaultSpan: { colSpan: 3, rowSpan: 3 },
@@ -14,9 +14,9 @@ export const quickNotesDefinition = {
     maxSpan: { colSpan: 5, rowSpan: 6 },
     defaultSettings: {},
     create(ctx) {
-        let data = ctx.readData({ activeIndex: 0, notes: [{ title: 'Note 1', body: '' }] });
+        let data = ctx.readData({ activeIndex: 0, notes: [{ title: 'Note 1', body: '', updated: '' }] });
         if (!Array.isArray(data.notes) || data.notes.length === 0) {
-            data = { activeIndex: 0, notes: [{ title: 'Note 1', body: '' }] };
+            data = { activeIndex: 0, notes: [{ title: 'Note 1', body: '', updated: '' }] };
         }
         let lastParams = null;
 
@@ -24,14 +24,14 @@ export const quickNotesDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens } = params;
+            const { tokens, sizeMode } = params;
             ctx.contentBox.destroy_all_children();
 
             const idx = Math.max(0, Math.min(data.activeIndex || 0, data.notes.length - 1));
             data.activeIndex = idx;
             const note = data.notes[idx];
 
-            const { row } = createHeader('accessories-text-editor-symbolic', `NOTE ${idx + 1}/${data.notes.length}`, tokens, [
+            const actions = sizeMode === 'compact' ? [] : [
                 {
                     icon: 'go-previous-symbolic',
                     onClick: () => {
@@ -51,13 +51,15 @@ export const quickNotesDefinition = {
                 {
                     icon: 'list-add-symbolic',
                     onClick: () => {
-                        data.notes.push({ title: `Note ${data.notes.length + 1}`, body: '' });
+                        data.notes.push({ title: `Note ${data.notes.length + 1}`, body: '', updated: '' });
                         data.activeIndex = data.notes.length - 1;
                         save();
                         render({ ...lastParams, tokens: ctx.getTokens() });
                     },
                 },
-            ]);
+            ];
+
+            const { row } = createHeader('accessories-text-editor-symbolic', 'NOTES', tokens, actions, `${idx + 1}/${data.notes.length}`);
             ctx.contentBox.add_child(row);
 
             const scroll = new St.ScrollView({
@@ -74,18 +76,27 @@ export const quickNotesDefinition = {
                 can_focus: true,
                 x_expand: true,
                 y_expand: true,
-                style: `background-color: rgba(255,255,255,0.04); color: ${tokens.textPrimary}; border-radius: 8px; padding: 8px; font-size: 12px;`,
+                style: `background-color: ${tokens.elevatedBg}; color: ${tokens.textPrimary}; border: 1px solid ${tokens.borderSubtle}; border-radius: 10px; padding: 10px; font-size: 12px;`,
             });
             entry.clutter_text.single_line_mode = false;
             entry.clutter_text.activatable = false;
             entry.clutter_text.line_wrap = true;
             entry.clutter_text.connect('text-changed', () => {
                 note.body = entry.get_text();
+                note.updated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 save();
             });
 
             scroll.set_child(entry);
             ctx.contentBox.add_child(scroll);
+
+            if (sizeMode === 'expanded') {
+                const footer = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'margin-top: 6px;' }));
+                footer.add_child(createMonoMeta(note.updated ? `Saved ${note.updated}` : 'Auto-save ready', tokens, 10));
+                footer.add_child(new St.Widget({ x_expand: true }));
+                footer.add_child(createStatusPill(`${(note.body || '').length} chars`, tokens));
+                ctx.contentBox.add_child(footer);
+            }
         };
 
         return {

@@ -1,16 +1,17 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
+import { createIconButton, createProgressBar, createStatusPill, setEllipsize } from '../common.js';
 
 export const todoDefinition = {
     id: 'todo',
     name: 'Todo',
-    description: 'Two-column task list with task counter, quick add, and rounded task cards.',
+    description: 'Responsive task manager with completion progress and multi-instance persistence.',
     category: 'time',
     icon: 'view-list-bullet-symbolic',
     defaultSpan: { colSpan: 4, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
-    maxSpan: { colSpan: 6, rowSpan: 5 },
+    maxSpan: { colSpan: 6, rowSpan: 6 },
     defaultSettings: {
         showCompleted: true,
     },
@@ -27,37 +28,86 @@ export const todoDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens, settings, sizeMode } = params;
+            const { tokens, settings, sizeMode, isWide } = params;
             ctx.contentBox.destroy_all_children();
 
-            const isWide = sizeMode !== 'compact';
+            const total = data.tasks.length;
+            const doneCount = data.tasks.filter(t => t.done).length;
+            const pendingCount = total - doneCount;
+            const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+            if (sizeMode === 'compact') {
+                const box = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    x_expand: true,
+                    y_expand: true,
+                    style: 'spacing: 6px;',
+                }));
+                const top = new St.BoxLayout(boxLayoutProps({ vertical: false, y_align: Clutter.ActorAlign.CENTER }));
+                top.add_child(new St.Label({
+                    text: 'TASKS',
+                    x_expand: true,
+                    style: `font-size: 10px; font-weight: 700; letter-spacing: 0.6px; color: ${tokens.accent};`,
+                }));
+                top.add_child(createStatusPill(`${doneCount}/${total}`, tokens));
+                box.add_child(top);
+
+                box.add_child(new St.Label({
+                    text: `${pendingCount} pending`,
+                    style: `font-size: 20px; font-weight: 800; color: ${tokens.textPrimary};`,
+                }));
+                const bar = createProgressBar(pct, tokens, 5);
+                bar.update(pct);
+                box.add_child(bar.track);
+
+                const nextTask = data.tasks.find(t => !t.done);
+                box.add_child(setEllipsize(new St.Label({
+                    text: nextTask ? `Next: ${nextTask.text}` : 'All caught up',
+                    style: `font-size: 11px; color: ${tokens.textMuted};`,
+                })));
+                ctx.contentBox.add_child(box);
+                return;
+            }
+
+            const showLeftCol = isWide;
             const root = new St.BoxLayout(boxLayoutProps({
-                vertical: !isWide,
+                vertical: !showLeftCol,
                 x_expand: true,
                 y_expand: true,
-                style: isWide ? 'spacing: 14px;' : 'spacing: 6px;',
+                style: showLeftCol ? 'spacing: 14px;' : 'spacing: 8px;',
             }));
 
-            // Left column: Title + Big Count + Add button
             const left = new St.BoxLayout(boxLayoutProps({
-                vertical: true,
-                y_expand: isWide,
-                style: isWide ? 'min-width: 84px;' : '',
+                vertical: showLeftCol,
+                y_expand: showLeftCol,
+                y_align: showLeftCol ? Clutter.ActorAlign.FILL : Clutter.ActorAlign.CENTER,
+                style: showLeftCol ? 'min-width: 96px; spacing: 4px;' : 'spacing: 8px;',
             }));
+
             left.add_child(new St.Label({
-                text: 'Tasks',
-                style: `font-size: 13px; font-weight: 700; color: ${tokens.textPrimary};`,
+                text: 'TASKS',
+                style: `font-family: "${tokens.monoFamily}"; font-size: 10px; font-weight: 700; letter-spacing: 0.7px; color: ${tokens.accent};`,
             }));
-            const pendingCount = data.tasks.filter(t => !t.done).length;
             left.add_child(new St.Label({
                 text: String(pendingCount),
-                style: `font-size: 26px; font-weight: 800; color: ${tokens.textPrimary}; margin-top: 2px;`,
+                style: `font-size: ${showLeftCol ? 28 : 18}px; font-weight: 800; color: ${tokens.textPrimary};`,
             }));
-            if (isWide) left.add_child(new St.Widget({ y_expand: true }));
+            if (showLeftCol) {
+                const bar = createProgressBar(pct, tokens, 4);
+                bar.update(pct);
+                left.add_child(bar.track);
+                left.add_child(new St.Label({
+                    text: `${pct}% done`,
+                    style: `font-family: "${tokens.monoFamily}"; font-size: 10px; color: ${tokens.textMuted};`,
+                }));
+                left.add_child(new St.Widget({ y_expand: true }));
+            } else {
+                left.add_child(new St.Widget({ x_expand: true }));
+            }
 
             const addBtn = new St.Button({
-                style: `background-color: rgba(255,255,255,0.08); border-radius: 10px; padding: 6px 14px;`,
-                child: new St.Icon({ icon_name: 'list-add-symbolic', icon_size: 15, style: `color: ${tokens.textPrimary};` }),
+                style: `background-color: ${tokens.accentSoft}; color: ${tokens.accent}; border: 1px solid ${tokens.accentBorder}; border-radius: 10px; padding: 6px 14px;`,
+                child: new St.Icon({ icon_name: 'list-add-symbolic', icon_size: 14 }),
             });
             addBtn.connect('clicked', () => {
                 addingMode = !addingMode;
@@ -66,7 +116,6 @@ export const todoDefinition = {
             left.add_child(addBtn);
             root.add_child(left);
 
-            // Right column: Optional entry + task cards
             const right = new St.BoxLayout(boxLayoutProps({
                 vertical: true,
                 x_expand: true,
@@ -78,7 +127,7 @@ export const todoDefinition = {
                 const entry = new St.Entry({
                     hint_text: 'New task (Enter)...',
                     can_focus: true,
-                    style: `background-color: rgba(255,255,255,0.08); color: ${tokens.textPrimary}; border-radius: 10px; padding: 6px 10px; font-size: 12px;`,
+                    style: `background-color: ${tokens.elevatedBg}; color: ${tokens.textPrimary}; border: 1px solid ${tokens.accentBorder}; border-radius: 10px; padding: 6px 10px; font-size: 12px;`,
                 });
                 entry.clutter_text.connect('activate', () => {
                     const text = entry.get_text().trim();
@@ -112,43 +161,35 @@ export const todoDefinition = {
                 const pill = new St.BoxLayout(boxLayoutProps({
                     vertical: false,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: `background-color: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 7px 10px; spacing: 8px;`,
+                    style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 10px; padding: 6px 10px; spacing: 8px;`,
                 }));
 
-                const checkBtn = new St.Button({
-                    style_class: 'nexus-w-icon-btn',
-                    child: new St.Icon({
-                        icon_name: task.done ? 'emblem-ok-symbolic' : 'radio-symbolic',
-                        icon_size: 14,
-                        style: task.done ? `color: ${tokens.accent};` : `color: ${tokens.textMuted};`,
-                    }),
-                });
-                checkBtn.connect('clicked', () => {
-                    task.done = !task.done;
-                    persist();
-                    render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
-                });
+                pill.add_child(createIconButton(
+                    task.done ? 'emblem-ok-symbolic' : 'radio-symbolic',
+                    tokens,
+                    () => {
+                        task.done = !task.done;
+                        persist();
+                        render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
+                    },
+                    { size: 14, accent: task.done }
+                ));
 
-                pill.add_child(checkBtn);
-                pill.add_child(new St.Label({
+                pill.add_child(setEllipsize(new St.Label({
                     text: task.text,
                     x_expand: true,
                     y_align: Clutter.ActorAlign.CENTER,
                     style: task.done
                         ? `font-size: 12px; color: ${tokens.textMuted}; text-decoration: line-through;`
                         : `font-size: 12px; color: ${tokens.textPrimary};`,
-                }));
+                })));
 
-                const delBtn = new St.Button({
-                    style_class: 'nexus-w-icon-btn',
-                    child: new St.Icon({ icon_name: 'user-trash-symbolic', icon_size: 13, style: `color: ${tokens.textMuted};` }),
-                });
-                delBtn.connect('clicked', () => {
+                pill.add_child(createIconButton('user-trash-symbolic', tokens, () => {
                     data.tasks = data.tasks.filter(t => t.id !== task.id);
                     persist();
                     render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
-                });
-                pill.add_child(delBtn);
+                }, { size: 12 }));
+
                 list.add_child(pill);
             }
 

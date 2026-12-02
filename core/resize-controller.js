@@ -114,10 +114,10 @@ export class ResizeController {
                 );
                 this._candidateRect = snapped;
                 this._candidateValid = !collides;
-                this._widget.actor.set_size(
-                    Math.max(this._layoutEngine.cellWidth, Math.round(rawW)),
-                    Math.max(this._layoutEngine.cellHeight, Math.round(rawH))
-                );
+                const nextW = Math.max(this._layoutEngine.cellWidth, Math.round(rawW));
+                const nextH = Math.max(this._layoutEngine.cellHeight, Math.round(rawH));
+                this._widget.actor.set_size(nextW, nextH);
+                this._widget.handleLiveResize(nextW, nextH);
                 this._desktopController.showDropPlaceholder(snapped, !collides);
             } else {
                 const clamped = this._layoutEngine.clampFreeformRect(
@@ -126,6 +126,7 @@ export class ResizeController {
                 this._candidateRect = { ...this._widget.record, ...clamped };
                 this._candidateValid = true;
                 this._widget.actor.set_size(clamped.width, clamped.height);
+                this._widget.handleLiveResize(clamped.width, clamped.height);
             }
             return Clutter.EVENT_STOP;
         });

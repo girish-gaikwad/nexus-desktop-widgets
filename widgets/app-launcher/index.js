@@ -2,7 +2,7 @@ import Clutter from 'gi://Clutter';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader } from '../common.js';
+import { createEmptyState, createHeader, setEllipsize } from '../common.js';
 
 const DEFAULT_APPS = [
     'org.gnome.Terminal.desktop',
@@ -15,7 +15,7 @@ const DEFAULT_APPS = [
 export const appLauncherDefinition = {
     id: 'app-launcher',
     name: 'App Launcher',
-    description: 'Pin and launch installed desktop applications with icons and labels.',
+    description: 'Adaptive application dock for pinned desktop apps.',
     category: 'workspace',
     icon: 'view-app-grid-symbolic',
     defaultSpan: { colSpan: 3, rowSpan: 2 },
@@ -34,64 +34,69 @@ export const appLauncherDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens, settings, sizeMode } = params;
+            const { tokens, settings, sizeMode, isTall } = params;
             ctx.contentBox.destroy_all_children();
 
-            const { row } = createHeader('view-app-grid-symbolic', 'APPS', tokens);
-            ctx.contentBox.add_child(row);
+            if (sizeMode !== 'compact') {
+                const { row } = createHeader('view-app-grid-symbolic', 'APPS', tokens);
+                ctx.contentBox.add_child(row);
+            }
 
             const appSys = Shell.AppSystem.get_default();
             const appIds = Array.isArray(settings.apps) && settings.apps.length > 0
                 ? settings.apps
                 : DEFAULT_APPS;
 
-            const grid = new St.BoxLayout(boxLayoutProps({
-                vertical: false,
+            const container = new St.BoxLayout(boxLayoutProps({
+                vertical: Boolean(isTall),
                 x_expand: true,
                 y_expand: true,
-                style: 'spacing: 8px; margin-top: 6px;',
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 8px; margin-top: 4px;',
             }));
 
+            const maxItems = sizeMode === 'compact' ? 3 : sizeMode === 'expanded' ? 6 : 4;
             let count = 0;
+
             for (const appId of appIds) {
+                if (count >= maxItems) break;
                 const app = appSys.lookup_app(appId);
                 if (!app) continue;
                 count += 1;
 
                 const box = new St.BoxLayout(boxLayoutProps({
-                    vertical: true,
+                    vertical: !isTall,
                     x_align: Clutter.ActorAlign.CENTER,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: 'spacing: 4px;',
+                    style: isTall ? 'spacing: 10px;' : 'spacing: 5px;',
                 }));
-                const iconSize = sizeMode === 'compact' ? 28 : 36;
+                const iconSize = sizeMode === 'compact' ? 28 : sizeMode === 'expanded' ? 40 : 34;
                 box.add_child(app.create_icon_texture(iconSize));
 
                 if (settings.showLabels && sizeMode !== 'compact') {
-                    box.add_child(new St.Label({
+                    box.add_child(setEllipsize(new St.Label({
                         text: app.get_name(),
-                        style: `font-size: 10px; color: ${tokens.textMuted}; max-width: 64px; text-align: center;`,
-                    }));
+                        style: `font-size: 11px; font-weight: 500; color: ${tokens.textSecondary}; max-width: ${isTall ? 140 : 68}px;`,
+                    })));
                 }
 
                 const btn = new St.Button({
                     style_class: 'nexus-w-tile-btn',
+                    style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 12px; padding: 8px;`,
                     can_focus: true,
                     x_expand: true,
                     child: box,
                 });
                 btn.connect('clicked', () => app.activate());
-                grid.add_child(btn);
+                container.add_child(btn);
             }
 
             if (count === 0) {
-                grid.add_child(new St.Label({
-                    text: 'Configure pinned apps in Preferences.',
-                    style: `font-size: 11px; color: ${tokens.textMuted};`,
-                }));
+                ctx.contentBox.add_child(createEmptyState('view-app-grid-symbolic', 'No Apps', 'Pin apps in Preferences', tokens));
+                return;
             }
 
-            ctx.contentBox.add_child(grid);
+            ctx.contentBox.add_child(container);
         };
 
         return {

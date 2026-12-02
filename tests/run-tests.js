@@ -52,8 +52,14 @@ function assertEqual(actual, expected, msg) {
     const spot = engine.findEmptySpot(2, 2, instances, workArea);
     assert(!engine.hasCollision(spot, instances), 'findEmptySpot finds non-colliding cell');
 
-    assertEqual(engine.classifySize(1, 1, 88, 88), 'compact', 'Classifies 1x1 as compact');
-    assertEqual(engine.classifySize(3, 2, 292, 190), 'expanded', 'Classifies 3x2 as expanded');
+    assertEqual(engine.classifySize(1, 1, 88, 88), 'compact', 'Classifies 88x88 as compact');
+    assertEqual(engine.classifySize(2, 2, 260, 180), 'standard', 'Classifies 260x180 as standard');
+    assertEqual(engine.classifySize(3, 2, 360, 230), 'expanded', 'Classifies 360x230 as expanded');
+
+    const mCompact = engine.computeResponsiveMetrics(160, 130);
+    assertEqual(mCompact.sizeMode, 'compact', 'computeResponsiveMetrics detects compact');
+    const mWide = engine.computeResponsiveMetrics(380, 190);
+    assert(mWide.isWide, 'computeResponsiveMetrics detects wide aspect ratio');
 }
 
 // 2. Widget Catalog & Registry tests
@@ -76,6 +82,10 @@ function assertEqual(actual, expected, msg) {
     assertEqual(surfaceSet.size, 8, 'All 8 themes have distinct dark surface colors');
 
     const preset = getThemePreset('nexus-original');
+    const calendarTokens = resolveThemeTokens({ preset, widgetType: 'calendar', isDark: true });
+    const pomodoroTokens = resolveThemeTokens({ preset, widgetType: 'pomodoro', isDark: true });
+    assert(calendarTokens.accent !== pomodoroTokens.accent, 'Per-widget identity accents are distinct');
+
     const base = resolveThemeTokens({
         preset,
         isDark: true,

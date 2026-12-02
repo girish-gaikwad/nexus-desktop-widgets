@@ -2,12 +2,12 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader } from '../common.js';
+import { createEmptyState, createHeader, setEllipsize } from '../common.js';
 
 export const clipboardDefinition = {
     id: 'clipboard',
     name: 'Clipboard',
-    description: 'Privacy-first clipboard history with explicit user consent and Wayland safety.',
+    description: 'Privacy-first clipboard history with explicit opt-in consent.',
     category: 'workspace',
     icon: 'edit-paste-symbolic',
     defaultSpan: { colSpan: 3, rowSpan: 3 },
@@ -45,21 +45,24 @@ export const clipboardDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens, settings } = params;
+            const { tokens, settings, sizeMode } = params;
             ctx.contentBox.destroy_all_children();
 
-            const actions = [];
-            if (settings.consentGranted) {
-                actions.push({
-                    icon: 'edit-clear-all-symbolic',
-                    onClick: () => {
-                        entries = [];
-                        render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
-                    },
-                });
-            }
+            const actions = settings.consentGranted ? [{
+                icon: 'edit-clear-all-symbolic',
+                onClick: () => {
+                    entries = [];
+                    render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
+                },
+            }] : [];
 
-            const { row } = createHeader('edit-paste-symbolic', 'CLIPBOARD', tokens, actions);
+            const { row } = createHeader(
+                'edit-paste-symbolic',
+                'CLIPBOARD',
+                tokens,
+                actions,
+                settings.consentGranted ? `${entries.length}` : 'PAUSED'
+            );
             ctx.contentBox.add_child(row);
 
             if (!settings.consentGranted) {
@@ -67,15 +70,12 @@ export const clipboardDefinition = {
                     vertical: true,
                     y_expand: true,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: 'spacing: 8px; margin-top: 8px;',
+                    style: 'spacing: 8px; margin-top: 6px;',
                 }));
-                box.add_child(new St.Label({
-                    text: 'Clipboard monitoring is off for privacy.',
-                    style: `font-size: 11px; color: ${tokens.textMuted};`,
-                }));
+                box.add_child(createEmptyState('security-high-symbolic', 'Privacy Lock', 'Monitoring is off until enabled', tokens));
                 const enableBtn = new St.Button({
-                    style_class: 'nexus-w-pill-btn',
-                    style: `background-color: ${tokens.accentSoft}; color: ${tokens.accent}; border-radius: 8px; padding: 6px 10px;`,
+                    x_align: Clutter.ActorAlign.CENTER,
+                    style: `background-color: ${tokens.accent}; color: #101114; border-radius: 9px; padding: 6px 14px; font-size: 11px; font-weight: 700;`,
                     child: new St.Label({ text: 'Enable History' }),
                 });
                 enableBtn.connect('clicked', () => {
@@ -88,6 +88,11 @@ export const clipboardDefinition = {
                 return;
             }
 
+            if (entries.length === 0) {
+                ctx.contentBox.add_child(createEmptyState('edit-paste-symbolic', 'Empty', 'Copy text to capture entries', tokens));
+                return;
+            }
+
             const scroll = new St.ScrollView({
                 x_expand: true,
                 y_expand: true,
@@ -96,24 +101,19 @@ export const clipboardDefinition = {
                 style: 'margin-top: 6px;',
             });
             const list = new St.BoxLayout(boxLayoutProps({ vertical: true, style: 'spacing: 4px;' }));
+            const limit = sizeMode === 'compact' ? 3 : entries.length;
 
-            if (entries.length === 0) {
-                list.add_child(new St.Label({
-                    text: 'Copy text to see history here.',
-                    style: `font-size: 11px; color: ${tokens.textMuted};`,
-                }));
-            }
-
-            for (const item of entries) {
-                const preview = item.replace(/\s+/g, ' ').trim().slice(0, 64);
+            for (const item of entries.slice(0, limit)) {
+                const preview = item.replace(/\s+/g, ' ').trim();
                 const btn = new St.Button({
                     style_class: 'nexus-w-tile-btn',
+                    style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 9px; padding: 6px 9px;`,
                     can_focus: true,
                     x_expand: true,
-                    child: new St.Label({
+                    child: setEllipsize(new St.Label({
                         text: preview,
-                        style: `font-size: 11px; color: ${tokens.textPrimary}; text-align: left;`,
-                    }),
+                        style: `font-family: "${tokens.monoFamily}"; font-size: 11px; color: ${tokens.textPrimary}; text-align: left;`,
+                    })),
                 });
                 btn.connect('clicked', () => {
                     St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, item);

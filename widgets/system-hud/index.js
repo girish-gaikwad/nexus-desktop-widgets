@@ -1,13 +1,15 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
-import Cairo from 'gi://cairo';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { parseHexColor } from '../../themes/tokens.js';
+import { createMonoMeta, createSparkline, createStatusPill } from '../common.js';
 import {
     readCpuUsage,
     readMemoryUsage,
+    readDiskUsage,
+    readNetworkSpeed,
     readCpuTempC,
+    formatSpeed,
 } from '../../utils/system-info.js';
 
 const MAX_SAMPLES = 30;
@@ -15,12 +17,12 @@ const MAX_SAMPLES = 30;
 export const systemHudDefinition = {
     id: 'system-hud',
     name: 'System HUD',
-    description: 'Live CPU & RAM sub-cards with sparkline graphs and temperature.',
+    description: 'Multi-accent hardware telemetry with CPU, RAM graphs, disk, and network.',
     category: 'system',
     icon: 'utilities-system-monitor-symbolic',
     defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
-    maxSpan: { colSpan: 5, rowSpan: 4 },
+    maxSpan: { colSpan: 6, rowSpan: 5 },
     defaultSettings: {
         refreshSeconds: 2,
     },
@@ -32,49 +34,19 @@ export const systemHudDefinition = {
         const cpuSamples = Array(MAX_SAMPLES).fill(0);
         const ramSamples = Array(MAX_SAMPLES).fill(0);
         let cpuVal = null;
-        let tempLbl = null;
+        let tempPill = null;
         let ramVal = null;
+        let ramSub = null;
         let cpuGraph = null;
         let ramGraph = null;
+        let footerMeta = null;
         let lastParams = null;
-
-        const paintSparkline = (area, samples, tokens) => {
-            const [w, h] = area.get_surface_size();
-            if (w <= 0 || h <= 0) return;
-            const cr = area.get_context();
-            if (!cr) return;
-
-            const [ar, ag, ab] = parseHexColor(tokens.accent);
-            cr.setOperator(Cairo.Operator.CLEAR);
-            cr.paint();
-            cr.setOperator(Cairo.Operator.OVER);
-
-            const step = w / Math.max(1, samples.length - 1);
-            cr.moveTo(0, h);
-            samples.forEach((val, idx) => {
-                const x = idx * step;
-                const y = h - (Math.max(0, Math.min(100, val)) / 100) * (h - 4) - 2;
-                cr.lineTo(x, y);
-            });
-            cr.lineTo(w, h);
-            cr.closePath();
-            cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.16);
-            cr.fill();
-
-            cr.setLineWidth(1.8);
-            cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.90);
-            samples.forEach((val, idx) => {
-                const x = idx * step;
-                const y = h - (Math.max(0, Math.min(100, val)) / 100) * (h - 4) - 2;
-                if (idx === 0) cr.moveTo(x, y);
-                else cr.lineTo(x, y);
-            });
-            cr.stroke();
-        };
 
         const update = () => {
             const cpu = readCpuUsage();
             const mem = readMemoryUsage();
+            const disk = readDiskUsage('/');
+            const net = readNetworkSpeed();
             const temp = readCpuTempC();
 
             cpuSamples.push(cpu);
@@ -83,19 +55,23 @@ export const systemHudDefinition = {
             if (ramSamples.length > MAX_SAMPLES) ramSamples.shift();
 
             if (cpuVal) cpuVal.text = `${cpu}%`;
-            if (tempLbl) tempLbl.text = temp !== null ? `${temp}°C` : '';
+            if (tempPill) tempPill.text = temp !== null ? `${temp}°C` : 'CPU';
             if (ramVal) ramVal.text = `${mem.percent}%`;
+            if (ramSub) ramSub.text = `${mem.usedGb}/${mem.totalGb}G`;
             if (cpuGraph) cpuGraph.queue_repaint();
             if (ramGraph) ramGraph.queue_repaint();
+            if (footerMeta) {
+                footerMeta.text = `NET ↓${formatSpeed(net.downKbps)} ↑${formatSpeed(net.upKbps)}  •  DISK ${disk.usedGb}/${disk.totalGb}G (${disk.percent}%)`;
+            }
             return GLib.SOURCE_CONTINUE;
         };
 
-        const buildTile = (iconName, title, tokens, samples, showTemp = false) => {
+        const buildTile = (iconName, title, accentHex, tokens, samples, badgeText, compact) => {
             const tile = new St.BoxLayout(boxLayoutProps({
                 vertical: true,
                 x_expand: true,
                 y_expand: true,
-                style: `background-color: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 10px;`,
+                style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 12px; padding: ${compact ? 8 : 10}px;`,
             }));
 
             const top = new St.BoxLayout(boxLayoutProps({
@@ -106,64 +82,77 @@ export const systemHudDefinition = {
             top.add_child(new St.Icon({
                 icon_name: iconName,
                 icon_size: 13,
-                style: `color: ${tokens.textMuted};`,
+                style: `color: ${accentHex};`,
             }));
             top.add_child(new St.Label({
                 text: title,
                 x_expand: true,
-                style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
+                style: `font-family: "${tokens.monoFamily}"; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; color: ${tokens.textSecondary};`,
             }));
-            let extraLbl = null;
-            if (showTemp) {
-                extraLbl = new St.Label({
-                    text: '',
-                    style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
-                });
-                top.add_child(extraLbl);
-            }
+            const pill = badgeText ? createStatusPill(badgeText, tokens, accentHex) : null;
+            if (pill) top.add_child(pill);
             tile.add_child(top);
 
             const valLbl = new St.Label({
                 text: '0%',
-                style: `font-size: 22px; font-weight: 700; color: ${tokens.textPrimary}; margin-top: 2px;`,
+                style: `font-size: ${compact ? 18 : 24}px; font-weight: 800; color: ${tokens.textPrimary}; margin-top: 2px;`,
             });
             tile.add_child(valLbl);
 
-            const graph = new St.DrawingArea({
-                x_expand: true,
-                y_expand: true,
-                style: 'min-height: 44px; margin-top: 6px;',
+            const graph = createSparkline(samples, tokens, {
+                color: accentHex,
+                fillAlpha: 0.16,
+                height: compact ? 28 : 42,
             });
-            graph.connect('repaint', (area) => paintSparkline(area, samples, tokens));
             tile.add_child(graph);
 
-            return { tile, valLbl, extraLbl, graph };
+            return { tile, valLbl, pill, graph };
         };
 
         const render = (params) => {
             lastParams = params;
-            const { tokens } = params;
+            const { tokens, sizeMode } = params;
             ctx.contentBox.destroy_all_children();
+            footerMeta = null;
+
+            const cpuAccent = tokens.tintEnabled ? tokens.accent : tokens.palette.green;
+            const ramAccent = tokens.tintEnabled ? tokens.accent : tokens.palette.violet;
+            const isCompact = sizeMode === 'compact';
+
+            const root = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                x_expand: true,
+                y_expand: true,
+                style: 'spacing: 8px;',
+            }));
 
             const row = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
                 x_expand: true,
                 y_expand: true,
-                style: 'spacing: 10px;',
+                style: 'spacing: 8px;',
             }));
 
-            const cpuTile = buildTile('utilities-system-monitor-symbolic', 'CPU', tokens, cpuSamples, true);
+            const cpuTile = buildTile('utilities-system-monitor-symbolic', 'CPU', cpuAccent, tokens, cpuSamples, isCompact ? null : '--°C', isCompact);
             cpuVal = cpuTile.valLbl;
-            tempLbl = cpuTile.extraLbl;
+            tempPill = cpuTile.pill;
             cpuGraph = cpuTile.graph;
 
-            const ramTile = buildTile('drive-harddisk-symbolic', 'RAM', tokens, ramSamples, false);
+            const ramTile = buildTile('drive-harddisk-symbolic', 'RAM', ramAccent, tokens, ramSamples, isCompact ? null : '0/0G', isCompact);
             ramVal = ramTile.valLbl;
+            ramSub = ramTile.pill;
             ramGraph = ramTile.graph;
 
             row.add_child(cpuTile.tile);
             row.add_child(ramTile.tile);
-            ctx.contentBox.add_child(row);
+            root.add_child(row);
+
+            if (sizeMode === 'expanded') {
+                footerMeta = createMonoMeta('NET 0 KB/s  •  DISK 0%', tokens, 10);
+                root.add_child(footerMeta);
+            }
+
+            ctx.contentBox.add_child(root);
             update();
         };
 

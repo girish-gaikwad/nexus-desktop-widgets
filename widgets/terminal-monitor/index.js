@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader } from '../common.js';
+import { createHeader, createProgressBar, setEllipsize } from '../common.js';
 import {
     readUptimeFormatted,
     readNetworkSpeed,
@@ -13,7 +13,7 @@ import {
 export const terminalMonitorDefinition = {
     id: 'terminal-monitor',
     name: 'Terminal Monitor',
-    description: 'Compact system telemetry readout: uptime, network throughput, and storage.',
+    description: 'Developer telemetry readout: uptime, network throughput, and storage.',
     category: 'system',
     icon: 'utilities-terminal-symbolic',
     defaultSpan: { colSpan: 3, rowSpan: 2 },
@@ -28,19 +28,20 @@ export const terminalMonitorDefinition = {
     create(ctx) {
         let timerId = 0;
         let linesBox = null;
+        let diskBar = null;
         let lastParams = null;
 
         const addLine = (key, val, tokens, accent = false) => {
-            const row = new St.BoxLayout(boxLayoutProps({ vertical: false }));
+            const row = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'spacing: 8px;' }));
             row.add_child(new St.Label({
                 text: key,
                 x_expand: true,
-                style: `font-family: Monospace; font-size: 11px; color: ${tokens.textMuted};`,
+                style: `font-family: "${tokens.monoFamily}"; font-size: 10px; color: ${tokens.textMuted};`,
             }));
-            row.add_child(new St.Label({
+            row.add_child(setEllipsize(new St.Label({
                 text: val,
-                style: `font-family: Monospace; font-size: 11px; font-weight: 700; color: ${accent ? tokens.accent : tokens.textPrimary};`,
-            }));
+                style: `font-family: "${tokens.monoFamily}"; font-size: 11px; font-weight: 700; color: ${accent ? tokens.accent : tokens.textPrimary};`,
+            })));
             linesBox.add_child(row);
         };
 
@@ -51,13 +52,16 @@ export const terminalMonitorDefinition = {
 
             const net = readNetworkSpeed();
             const disk = readDiskUsage('/');
-            addLine('HOST', GLib.get_host_name(), tokens, true);
+            if (sizeMode !== 'compact') {
+                addLine('HOST', GLib.get_host_name(), tokens, true);
+            }
             addLine('UPTIME', readUptimeFormatted(), tokens);
-            addLine('DOWN', formatSpeed(net.downKbps), tokens);
-            addLine('UP', formatSpeed(net.upKbps), tokens);
-            addLine('DISK /', `${disk.usedGb}/${disk.totalGb}G (${disk.percent}%)`, tokens);
+            addLine('NET ↓', formatSpeed(net.downKbps), tokens);
+            addLine('NET ↑', formatSpeed(net.upKbps), tokens);
+            addLine('DISK /', `${disk.usedGb}/${disk.totalGb}G`, tokens);
+            if (diskBar) diskBar.update(disk.percent);
             if (sizeMode === 'expanded') {
-                addLine('CPU', `${readCpuUsage()}%`, tokens);
+                addLine('CPU', `${readCpuUsage()}%`, tokens, true);
                 addLine('USER', GLib.get_user_name(), tokens);
             }
             return GLib.SOURCE_CONTINUE;
@@ -65,14 +69,24 @@ export const terminalMonitorDefinition = {
 
         const render = (params) => {
             lastParams = params;
-            const { tokens } = params;
+            const { tokens, sizeMode } = params;
             ctx.contentBox.destroy_all_children();
+            diskBar = null;
 
-            const { row } = createHeader('utilities-terminal-symbolic', 'SYS TELEMETRY', tokens);
+            const { row } = createHeader('utilities-terminal-symbolic', 'TELEMETRY', tokens, [], 'LIVE');
             ctx.contentBox.add_child(row);
 
-            linesBox = new St.BoxLayout(boxLayoutProps({ vertical: true, style: 'spacing: 4px; margin-top: 6px;' }));
+            linesBox = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                y_expand: true,
+                style: 'spacing: 4px; margin-top: 6px;',
+            }));
             ctx.contentBox.add_child(linesBox);
+
+            if (sizeMode !== 'compact') {
+                diskBar = createProgressBar(0, tokens, 4);
+                ctx.contentBox.add_child(diskBar.track);
+            }
             update();
         };
 

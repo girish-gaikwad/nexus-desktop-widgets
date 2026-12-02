@@ -1,7 +1,10 @@
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Cairo from 'gi://cairo';
+import { boxLayoutProps } from '../../utils/compatibility.js';
 import { parseHexColor } from '../../themes/tokens.js';
+import { createHeader } from '../common.js';
 
 export const ambientDefinition = {
     id: 'ambient',
@@ -13,7 +16,7 @@ export const ambientDefinition = {
     minSpan: { colSpan: 1, rowSpan: 1 },
     maxSpan: { colSpan: 6, rowSpan: 4 },
     defaultSettings: {
-        scene: 'visualizer', // 'visualizer' | 'lava' | 'particles' | 'waves'
+        scene: 'visualizer',
     },
     configSchema: {
         scene: { type: 'enum', label: 'Scene', options: ['visualizer', 'lava', 'particles', 'waves'] },
@@ -47,19 +50,19 @@ export const ambientDefinition = {
             cr.setOperator(Cairo.Operator.OVER);
 
             if (scene === 'visualizer') {
-                const bars = 28;
+                const bars = Math.max(10, Math.min(32, Math.floor(w / 10)));
                 const gap = 3;
                 const barW = Math.max(3, (w - (bars - 1) * gap) / bars);
                 for (let i = 0; i < bars; i++) {
                     const centerDist = 1 - Math.abs((i - (bars - 1) / 2) / (bars / 2));
-                    const wave = 0.45 + 0.55 * Math.abs(Math.sin(phase * 1.6 + i * 0.48));
-                    const barH = Math.max(8, h * 0.82 * (0.18 + 0.82 * centerDist * wave));
+                    const wave = 0.42 + 0.58 * Math.abs(Math.sin(phase * 1.6 + i * 0.48));
+                    const barH = Math.max(8, h * 0.84 * (0.16 + 0.84 * centerDist * wave));
                     const x = i * (barW + gap);
                     const y = h - barH;
-                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.30 + 0.55 * centerDist);
+                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.28 + 0.56 * centerDist);
                     cr.rectangle(x, y, barW, barH);
                     cr.fill();
-                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.90);
+                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.92);
                     cr.setLineWidth(1);
                     cr.rectangle(x, y, barW, barH);
                     cr.stroke();
@@ -97,10 +100,18 @@ export const ambientDefinition = {
 
         const render = (params) => {
             lastParams = params;
+            const { tokens, sizeMode, settings } = params;
             ctx.contentBox.destroy_all_children();
+
+            if (sizeMode === 'expanded') {
+                const { row } = createHeader('starred-symbolic', 'AMBIENT', tokens, [], (settings.scene || 'visualizer').toUpperCase());
+                ctx.contentBox.add_child(row);
+            }
+
             canvas = new St.DrawingArea({
                 x_expand: true,
                 y_expand: true,
+                style: sizeMode === 'expanded' ? 'margin-top: 6px;' : '',
             });
             canvas.connect('repaint', paintScene);
             ctx.contentBox.add_child(canvas);
@@ -123,7 +134,7 @@ export const ambientDefinition = {
             mount: startTimer,
             render,
             configure: (p) => { render(p); startTimer(); },
-            onThemeChanged: () => { if (canvas) canvas.queue_repaint(); },
+            onThemeChanged: () => { if (lastParams) render({ ...lastParams, tokens: ctx.getTokens() }); },
             suspend: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },
             resume: startTimer,
             destroy: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },

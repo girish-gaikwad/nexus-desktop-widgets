@@ -14,7 +14,7 @@ export const WIDGET_CATALOG = [
         maxSpan: { colSpan: 4, rowSpan: 4 },
         defaultSettings: { mode: 'digital', is24Hour: true, showSeconds: true, showDate: true },
         configSchema: {
-            mode: { type: 'enum', label: 'Style', options: ['digital', 'analog'] },
+            mode: { type: 'enum', label: 'Style', options: ['digital', 'analog', 'editorial', 'technical'] },
             is24Hour: { type: 'boolean', label: '24-Hour Format' },
             showSeconds: { type: 'boolean', label: 'Show Seconds' },
             showDate: { type: 'boolean', label: 'Show Date' },
@@ -116,9 +116,10 @@ export const WIDGET_CATALOG = [
         defaultSpan: { colSpan: 4, rowSpan: 2 },
         minSpan: { colSpan: 2, rowSpan: 2 },
         maxSpan: { colSpan: 6, rowSpan: 4 },
-        defaultSettings: { sourceMode: 'mpris', localFolder: '', preferredPlayer: '' },
+        defaultSettings: { sourceMode: 'mpris', visualStyle: 'vinyl', localFolder: '', preferredPlayer: '' },
         configSchema: {
             sourceMode: { type: 'enum', label: 'Source', options: ['mpris', 'local'] },
+            visualStyle: { type: 'enum', label: 'Visual Style', options: ['vinyl', 'artwork', 'equalizer', 'minimal'] },
             localFolder: { type: 'folder', label: 'Local Music Folder' },
         },
     },
