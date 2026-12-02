@@ -6,6 +6,7 @@ import { LayoutEngine } from './layout-engine.js';
 import { DesktopController } from './desktop-controller.js';
 import { WidgetEngine } from './widget-engine.js';
 import { ControlPill } from './control-pill.js';
+import { NexusPanelIndicator } from './panel-indicator.js';
 import { SettingsManager } from '../managers/settings-manager.js';
 import { PersistenceManager } from '../managers/persistence-manager.js';
 import { ThemeManager } from '../themes/theme-manager.js';
@@ -100,6 +101,12 @@ export class NexusApplication {
         });
         this.desktopController.addOverlayActor(this.controlPill.actor);
 
+        this.panelIndicator = new NexusPanelIndicator({
+            settingsManager: this.settingsManager,
+            themeManager: this.themeManager,
+            onOpenPreferences: () => this._extension.openPreferences(),
+        });
+
         this.shortcutManager = new ShortcutManager(this.settingsManager, () => {
             const next = !this.settingsManager.getBoolean('edit-mode');
             this.settingsManager.setBoolean('edit-mode', next);
@@ -192,6 +199,7 @@ export class NexusApplication {
         this._unwatchers = [];
 
         this.shortcutManager?.destroy();
+        this.panelIndicator?.destroy();
         this.controlPill?.destroy();
         this.widgetEngine?.destroy();
         this.desktopController?.destroy();

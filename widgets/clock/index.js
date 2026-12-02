@@ -8,7 +8,7 @@ import { parseHexColor } from '../../themes/tokens.js';
 export const clockDefinition = {
     id: 'clock',
     name: 'Clock',
-    description: 'Digital or analog timepiece with date and optional seconds.',
+    description: 'Digital clock with 60-tick perimeter ring or analog dial.',
     category: 'time',
     icon: 'preferences-system-time-symbolic',
     defaultSpan: { colSpan: 2, rowSpan: 2 },
@@ -18,7 +18,7 @@ export const clockDefinition = {
         mode: 'digital', // 'digital' | 'analog'
         is24Hour: true,
         showSeconds: true,
-        showDate: true,
+        showDate: false,
     },
     configSchema: {
         mode: { type: 'enum', label: 'Style', options: ['digital', 'analog'] },
@@ -33,16 +33,84 @@ export const clockDefinition = {
         let canvas = null;
         let lastParams = null;
 
+        const paintPerimeterTicks = (cr, w, h, sec, tokens) => {
+            const [tr, tg, tb] = parseHexColor(tokens.textPrimary);
+            const [ar, ag, ab] = parseHexColor(tokens.accent);
+            const pad = 6;
+            const rw = Math.max(20, w - pad * 2);
+            const rh = Math.max(20, h - pad * 2);
+            const r = Math.min(16, rw * 0.2, rh * 0.2);
+
+            const sampleRoundedRect = (t) => {
+                // Parameterize perimeter [0, 1) clockwise starting at top-center
+                const straightW = Math.max(0, rw - 2 * r);
+                const straightH = Math.max(0, rh - 2 * r);
+                const arcLen = 0.5 * Math.PI * r;
+                const perim = 2 * straightW + 2 * straightH + 4 * arcLen;
+                let d = ((t % 1) + 1) % 1 * perim;
+
+                const halfW = straightW / 2;
+                if (d < halfW) return [pad + rw / 2 + d, pad, 0, -1];
+                d -= halfW;
+                if (d < arcLen) {
+                    const a = -Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
+                    return [pad + rw - r + Math.cos(a) * r, pad + r + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+                }
+                d -= arcLen;
+                if (d < straightH) return [pad + rw, pad + r + d, 1, 0];
+                d -= straightH;
+                if (d < arcLen) {
+                    const a = (d / arcLen) * (Math.PI / 2);
+                    return [pad + rw - r + Math.cos(a) * r, pad + rh - r + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+                }
+                d -= arcLen;
+                if (d < straightW) return [pad + rw - r - d, pad + rh, 0, 1];
+                d -= straightW;
+                if (d < arcLen) {
+                    const a = Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
+                    return [pad + r + Math.cos(a) * r, pad + rh - r + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+                }
+                d -= arcLen;
+                if (d < straightH) return [pad, pad + rh - r - d, -1, 0];
+                d -= straightH;
+                if (d < arcLen) {
+                    const a = Math.PI + (d / arcLen) * (Math.PI / 2);
+                    return [pad + r + Math.cos(a) * r, pad + r + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+                }
+                d -= arcLen;
+                return [pad + r + d, pad, 0, -1];
+            };
+
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            for (let i = 0; i < 60; i++) {
+                const [px, py, nx, ny] = sampleRoundedRect(i / 60);
+                const isMajor = i % 5 === 0;
+                const len = isMajor ? 7 : 4.5;
+                const dist = (sec - i + 60) % 60;
+                if (i === sec) {
+                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 1.0);
+                    cr.setLineWidth(2.2);
+                } else if (dist > 0 && dist <= 18) {
+                    const alpha = 0.72 * (1 - dist / 19);
+                    cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, Math.max(0.18, alpha));
+                    cr.setLineWidth(1.5);
+                } else {
+                    cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, isMajor ? 0.30 : 0.16);
+                    cr.setLineWidth(isMajor ? 1.5 : 1.1);
+                }
+                cr.moveTo(px, py);
+                cr.lineTo(px - nx * len, py - ny * len);
+                cr.stroke();
+            }
+        };
+
         const update = () => {
             const settings = ctx.getSettings();
             const now = GLib.DateTime.new_now_local();
-            if (settings.mode === 'analog' && canvas) {
-                canvas.queue_repaint();
-            } else if (timeLbl) {
-                const fmt = settings.is24Hour
-                    ? (settings.showSeconds ? '%H:%M:%S' : '%H:%M')
-                    : (settings.showSeconds ? '%I:%M:%S %p' : '%I:%M %p');
-                timeLbl.text = now.format(fmt);
+            if (canvas) canvas.queue_repaint();
+            if (settings.mode !== 'analog' && timeLbl) {
+                const fmt = settings.is24Hour ? '%H:%M' : '%I:%M';
+                timeLbl.text = now.format(fmt).replace(/^0/, '');
             }
             if (dateLbl) {
                 dateLbl.visible = Boolean(settings.showDate);
@@ -59,22 +127,14 @@ export const clockDefinition = {
             dateLbl = null;
             canvas = null;
 
-            const container = new St.BoxLayout(boxLayoutProps({
-                vertical: true,
+            const root = new St.Widget({
                 x_expand: true,
                 y_expand: true,
-                x_align: Clutter.ActorAlign.CENTER,
-                y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 4px;',
-            }));
+                layout_manager: new Clutter.BinLayout(),
+            });
 
             if (settings.mode === 'analog') {
-                const dialSize = sizeMode === 'compact' ? 74 : sizeMode === 'expanded' ? 160 : 116;
-                canvas = new St.DrawingArea({
-                    width: dialSize,
-                    height: dialSize,
-                    x_align: Clutter.ActorAlign.CENTER,
-                });
+                canvas = new St.DrawingArea({ x_expand: true, y_expand: true });
                 canvas.connect('repaint', (area) => {
                     const [w, h] = area.get_surface_size();
                     if (w <= 0 || h <= 0) return;
@@ -86,7 +146,7 @@ export const clockDefinition = {
                     const sec = now.get_second();
                     const cx = w / 2;
                     const cy = h / 2;
-                    const r = Math.min(cx, cy) - 4;
+                    const r = Math.min(cx, cy) - 6;
                     const [ar, ag, ab] = parseHexColor(tokens.accent);
                     const [tr, tg, tb] = parseHexColor(tokens.textPrimary);
 
@@ -94,18 +154,14 @@ export const clockDefinition = {
                     cr.paint();
                     cr.setOperator(Cairo.Operator.OVER);
 
-                    cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, 0.22);
-                    cr.setLineWidth(2);
-                    cr.arc(cx, cy, r, 0, Math.PI * 2);
-                    cr.stroke();
-
-                    for (let i = 0; i < 12; i++) {
-                        const ang = (i * Math.PI) / 6 - Math.PI / 2;
-                        const inner = i % 3 === 0 ? r - 8 : r - 4;
-                        cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, i % 3 === 0 ? 0.75 : 0.35);
-                        cr.setLineWidth(i % 3 === 0 ? 2 : 1);
+                    for (let i = 0; i < 60; i++) {
+                        const ang = (i * Math.PI) / 30 - Math.PI / 2;
+                        const isHour = i % 5 === 0;
+                        const inner = isHour ? r - 9 : r - 5;
+                        cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, isHour ? 0.65 : 0.22);
+                        cr.setLineWidth(isHour ? 1.8 : 1.0);
                         cr.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
-                        cr.lineTo(cx + Math.cos(ang) * (r - 1), cy + Math.sin(ang) * (r - 1));
+                        cr.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
                         cr.stroke();
                     }
 
@@ -118,38 +174,58 @@ export const clockDefinition = {
                         cr.stroke();
                     };
 
-                    const hrAng = ((hr + min / 60) * Math.PI) / 6 - Math.PI / 2;
-                    const minAng = ((min + sec / 60) * Math.PI) / 30 - Math.PI / 2;
-                    const secAng = (sec * Math.PI) / 30 - Math.PI / 2;
-
-                    drawHand(hrAng, r * 0.52, 3.2, [tr / 255, tg / 255, tb / 255, 0.95]);
-                    drawHand(minAng, r * 0.76, 2.2, [tr / 255, tg / 255, tb / 255, 0.85]);
+                    drawHand(((hr + min / 60) * Math.PI) / 6 - Math.PI / 2, r * 0.50, 3.2, [tr / 255, tg / 255, tb / 255, 0.96]);
+                    drawHand(((min + sec / 60) * Math.PI) / 30 - Math.PI / 2, r * 0.74, 2.2, [tr / 255, tg / 255, tb / 255, 0.88]);
                     if (settings.showSeconds) {
-                        drawHand(secAng, r * 0.84, 1.4, [ar / 255, ag / 255, ab / 255, 1.0]);
+                        drawHand((sec * Math.PI) / 30 - Math.PI / 2, r * 0.84, 1.4, [ar / 255, ag / 255, ab / 255, 1.0]);
                     }
                     cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 1.0);
-                    cr.arc(cx, cy, 3, 0, Math.PI * 2);
+                    cr.arc(cx, cy, 3.2, 0, Math.PI * 2);
                     cr.fill();
                 });
-                container.add_child(canvas);
+                root.add_child(canvas);
             } else {
-                const fontSize = sizeMode === 'compact' ? 22 : sizeMode === 'expanded' ? 44 : 32;
+                canvas = new St.DrawingArea({ x_expand: true, y_expand: true });
+                canvas.connect('repaint', (area) => {
+                    const [w, h] = area.get_surface_size();
+                    if (w <= 0 || h <= 0) return;
+                    const cr = area.get_context();
+                    if (!cr) return;
+                    cr.setOperator(Cairo.Operator.CLEAR);
+                    cr.paint();
+                    cr.setOperator(Cairo.Operator.OVER);
+                    if (settings.showSeconds) {
+                        const now = GLib.DateTime.new_now_local();
+                        paintPerimeterTicks(cr, w, h, now.get_second(), tokens);
+                    }
+                });
+                root.add_child(canvas);
+
+                const centerBox = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    x_expand: true,
+                    y_expand: true,
+                    x_align: Clutter.ActorAlign.CENTER,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: 'spacing: 2px;',
+                }));
+                const fontSize = sizeMode === 'compact' ? 28 : sizeMode === 'expanded' ? 54 : 42;
                 timeLbl = new St.Label({
-                    text: '--:--',
-                    style: `font-size: ${fontSize}px; font-weight: 700; color: ${tokens.textPrimary};`,
+                    text: '9:49',
+                    style: `font-size: ${fontSize}px; font-weight: 800; letter-spacing: -1px; color: ${tokens.textPrimary};`,
                     x_align: Clutter.ActorAlign.CENTER,
                 });
-                container.add_child(timeLbl);
+                dateLbl = new St.Label({
+                    text: '',
+                    style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
+                    x_align: Clutter.ActorAlign.CENTER,
+                });
+                centerBox.add_child(timeLbl);
+                centerBox.add_child(dateLbl);
+                root.add_child(centerBox);
             }
 
-            dateLbl = new St.Label({
-                text: '',
-                style: `font-size: ${sizeMode === 'compact' ? 10 : 12}px; font-weight: 500; color: ${tokens.textMuted};`,
-                x_align: Clutter.ActorAlign.CENTER,
-            });
-            container.add_child(dateLbl);
-
-            ctx.contentBox.add_child(container);
+            ctx.contentBox.add_child(root);
             update();
         };
 

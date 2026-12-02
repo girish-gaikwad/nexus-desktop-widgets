@@ -2,7 +2,6 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader } from '../common.js';
 import { fetchJson } from '../../utils/http.js';
 
 function weatherLabelAndIcon(code) {
@@ -11,24 +10,24 @@ function weatherLabelAndIcon(code) {
     if (code <= 48) return ['Fog', 'weather-fog-symbolic'];
     if (code <= 67) return ['Rain', 'weather-showers-symbolic'];
     if (code <= 77) return ['Snow', 'weather-snow-symbolic'];
-    if (code <= 82) return ['Showers', 'weather-showers-scattered-symbolic'];
+    if (code <= 82) return ['Drizzle', 'weather-showers-scattered-symbolic'];
     return ['Storm', 'weather-storm-symbolic'];
 }
 
 export const weatherDefinition = {
     id: 'weather',
     name: 'Weather',
-    description: 'Live temperature, humidity, wind, and forecast via Open-Meteo.',
+    description: 'Clean weather card with live temperature, hi/lo range, and forecast.',
     category: 'media',
     icon: 'weather-clear-symbolic',
-    defaultSpan: { colSpan: 3, rowSpan: 2 },
+    defaultSpan: { colSpan: 2, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 5, rowSpan: 4 },
     defaultSettings: {
         city: 'San Francisco',
         latitude: 37.7749,
         longitude: -122.4194,
-        unit: 'C', // 'C' | 'F'
+        unit: 'C',
         refreshMinutes: 30,
     },
     configSchema: {
@@ -73,84 +72,76 @@ export const weatherDefinition = {
             const { tokens, sizeMode, settings } = params;
             ctx.contentBox.destroy_all_children();
 
-            const { row } = createHeader('weather-clear-symbolic', settings.city.toUpperCase(), tokens, [
-                { icon: 'view-refresh-symbolic', onClick: () => fetchWeather() },
-            ]);
-            ctx.contentBox.add_child(row);
+            const root = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                x_expand: true,
+                y_expand: true,
+            }));
+
+            const cityRow = new St.BoxLayout(boxLayoutProps({
+                vertical: false,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 4px;',
+            }));
+            cityRow.add_child(new St.Label({
+                text: settings.city || 'Weather',
+                style: `font-size: 14px; font-weight: 700; color: ${tokens.textPrimary};`,
+            }));
+            cityRow.add_child(new St.Icon({
+                icon_name: 'find-location-symbolic',
+                icon_size: 12,
+                style: `color: ${tokens.accent};`,
+            }));
+            root.add_child(cityRow);
 
             if (errorMsg && !weatherData) {
-                ctx.contentBox.add_child(new St.Label({
+                root.add_child(new St.Label({
                     text: errorMsg,
-                    style: `font-size: 12px; color: ${tokens.textMuted}; margin-top: 10px;`,
+                    style: `font-size: 11px; color: ${tokens.textMuted}; margin-top: 8px;`,
                 }));
+                ctx.contentBox.add_child(root);
                 return;
             }
 
             if (!weatherData?.current) {
-                ctx.contentBox.add_child(new St.Label({
-                    text: 'Fetching weather...',
-                    style: `font-size: 12px; color: ${tokens.textMuted}; margin-top: 10px;`,
+                root.add_child(new St.Label({
+                    text: 'Fetching...',
+                    style: `font-size: 12px; color: ${tokens.textMuted}; margin-top: 8px;`,
                 }));
+                ctx.contentBox.add_child(root);
                 return;
             }
 
             const cur = weatherData.current;
             const [condText, condIcon] = weatherLabelAndIcon(cur.weather_code);
-            const unitSym = settings.unit === 'F' ? '°F' : '°C';
+            const hi = weatherData.daily?.temperature_2m_max?.[0];
+            const lo = weatherData.daily?.temperature_2m_min?.[0];
 
-            const top = new St.BoxLayout(boxLayoutProps({
-                vertical: false,
-                y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 10px; margin-top: 6px;',
+            root.add_child(new St.Label({
+                text: `${Math.round(cur.temperature_2m)}°`,
+                style: `font-size: ${sizeMode === 'compact' ? 32 : 42}px; font-weight: 700; color: ${tokens.textPrimary}; margin-top: 2px;`,
             }));
-            top.add_child(new St.Icon({
+
+            root.add_child(new St.Widget({ y_expand: true }));
+
+            root.add_child(new St.Icon({
                 icon_name: condIcon,
-                icon_size: sizeMode === 'compact' ? 28 : 38,
-                style: `color: ${tokens.accent};`,
+                icon_size: 20,
+                style: `color: ${tokens.textPrimary}; margin-bottom: 2px;`,
+                x_align: Clutter.ActorAlign.START,
             }));
-
-            const tempCol = new St.BoxLayout(boxLayoutProps({ vertical: true, x_expand: true }));
-            tempCol.add_child(new St.Label({
-                text: `${Math.round(cur.temperature_2m)}${unitSym}`,
-                style: `font-size: ${sizeMode === 'compact' ? 22 : 28}px; font-weight: 700; color: ${tokens.textPrimary};`,
+            root.add_child(new St.Label({
+                text: condText,
+                style: `font-size: 12px; font-weight: 700; color: ${tokens.textPrimary};`,
             }));
-            tempCol.add_child(new St.Label({
-                text: `${condText}  •  💧 ${cur.relative_humidity_2m}%  •  💨 ${Math.round(cur.wind_speed_10m)} km/h`,
-                style: `font-size: 11px; color: ${tokens.textMuted};`,
-            }));
-            top.add_child(tempCol);
-            ctx.contentBox.add_child(top);
-
-            if (sizeMode !== 'compact' && weatherData.daily?.time?.length) {
-                const forecastRow = new St.BoxLayout(boxLayoutProps({
-                    vertical: false,
-                    style: 'spacing: 6px; margin-top: 10px;',
+            if (hi !== undefined && lo !== undefined) {
+                root.add_child(new St.Label({
+                    text: `H:${Math.round(hi)}°  L:${Math.round(lo)}°`,
+                    style: `font-size: 11px; color: ${tokens.textMuted};`,
                 }));
-                const count = Math.min(4, weatherData.daily.time.length);
-                for (let i = 0; i < count; i++) {
-                    const dtStr = weatherData.daily.time[i];
-                    const [, fIcon] = weatherLabelAndIcon(weatherData.daily.weather_code[i]);
-                    const maxT = Math.round(weatherData.daily.temperature_2m_max[i]);
-                    const minT = Math.round(weatherData.daily.temperature_2m_min[i]);
-                    const dayCol = new St.BoxLayout(boxLayoutProps({
-                        vertical: true,
-                        x_expand: true,
-                        x_align: Clutter.ActorAlign.CENTER,
-                        style: 'spacing: 2px;',
-                    }));
-                    dayCol.add_child(new St.Label({
-                        text: i === 0 ? 'Today' : dtStr.slice(5),
-                        style: `font-size: 10px; color: ${tokens.textMuted};`,
-                    }));
-                    dayCol.add_child(new St.Icon({ icon_name: fIcon, icon_size: 15 }));
-                    dayCol.add_child(new St.Label({
-                        text: `${maxT}°/${minT}°`,
-                        style: `font-size: 10px; font-weight: 600; color: ${tokens.textPrimary};`,
-                    }));
-                    forecastRow.add_child(dayCol);
-                }
-                ctx.contentBox.add_child(forecastRow);
             }
+
+            ctx.contentBox.add_child(root);
         };
 
         const startTimer = () => {

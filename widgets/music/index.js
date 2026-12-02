@@ -1,9 +1,8 @@
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader, createProgressBar } from '../common.js';
+import { createProgressBar } from '../common.js';
 import { MprisController, LocalFolderPlayer } from '../../utils/mpris.js';
 
 function formatTime(sec) {
@@ -16,14 +15,14 @@ function formatTime(sec) {
 export const musicDefinition = {
     id: 'music',
     name: 'Music Player',
-    description: 'MPRIS media controller with multi-player support and local folder GStreamer playback.',
+    description: 'MPRIS media controller with album artwork and local folder GStreamer playback.',
     category: 'media',
     icon: 'audio-x-generic-symbolic',
     defaultSpan: { colSpan: 4, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 6, rowSpan: 4 },
     defaultSettings: {
-        sourceMode: 'mpris', // 'mpris' | 'local'
+        sourceMode: 'mpris',
         localFolder: GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_MUSIC) || GLib.get_home_dir(),
         preferredPlayer: '',
     },
@@ -41,8 +40,8 @@ export const musicDefinition = {
 
         let titleLbl = null;
         let artistLbl = null;
-        let sourceLbl = null;
-        let timeLbl = null;
+        let posLbl = null;
+        let durLbl = null;
         let progress = null;
         let playIcon = null;
         let shuffleBtn = null;
@@ -63,11 +62,8 @@ export const musicDefinition = {
 
         const applyState = (state) => {
             if (!titleLbl || !artistLbl) return;
-            titleLbl.text = state.title || 'Nothing Playing';
-            artistLbl.text = state.artist || '';
-            if (sourceLbl) {
-                sourceLbl.text = state.sourceLabel || '';
-            }
+            titleLbl.text = state.title || "I'm waiting";
+            artistLbl.text = state.artist || 'Play something to get going';
             if (playIcon) {
                 playIcon.icon_name = state.status === 'Playing'
                     ? 'media-playback-pause-symbolic'
@@ -78,18 +74,20 @@ export const musicDefinition = {
             } else if (progress) {
                 progress.update(0);
             }
-            if (timeLbl) {
-                timeLbl.text = state.lengthSec > 0
-                    ? `${formatTime(state.positionSec)} / ${formatTime(state.lengthSec)}`
-                    : '';
-            }
+            if (posLbl) posLbl.text = formatTime(state.positionSec);
+            if (durLbl) durLbl.text = formatTime(state.lengthSec);
+
             if (artBin) {
                 if (state.artUrl && state.artUrl.startsWith('file://')) {
-                    artBin.set_style(`background-image: url("${state.artUrl}"); background-size: cover; border-radius: 10px;`);
+                    artBin.set_style(`background-image: url("${state.artUrl}"); background-size: cover; border-radius: 14px;`);
                     artBin.set_child(null);
                 } else {
-                    artBin.set_style('background-color: rgba(255,255,255,0.08); border-radius: 10px;');
-                    artBin.set_child(new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 24 }));
+                    artBin.set_style('background-color: rgba(255,255,255,0.06); border-radius: 14px;');
+                    artBin.set_child(new St.Icon({
+                        icon_name: 'audio-x-generic-symbolic',
+                        icon_size: 40,
+                        style: `color: ${ctx.getTokens().accent};`,
+                    }));
                 }
             }
             const tokens = ctx.getTokens();
@@ -105,11 +103,7 @@ export const musicDefinition = {
             const settings = ctx.getSettings();
             if (settings.sourceMode === 'local') {
                 ensureLocalPlayer();
-                const st = localPlayer.getState();
-                applyState({
-                    ...st,
-                    sourceLabel: `Local (${st.trackCount})`,
-                });
+                applyState(localPlayer.getState());
                 return GLib.SOURCE_CONTINUE;
             }
 
@@ -117,9 +111,8 @@ export const musicDefinition = {
             if (players.length === 0) {
                 activeBusName = null;
                 applyState({
-                    title: 'No MPRIS Player',
-                    artist: 'Start Spotify, Rhythmbox, or switch to Local Folder',
-                    sourceLabel: 'MPRIS',
+                    title: "I'm waiting",
+                    artist: 'Play something to get going',
                     status: 'Stopped',
                     positionSec: 0,
                     lengthSec: 0,
@@ -135,12 +128,7 @@ export const musicDefinition = {
                     : players[0];
             }
             const st = await mpris.getPlayerState(activeBusName);
-            if (st) {
-                applyState({
-                    ...st,
-                    sourceLabel: players.length > 1 ? `${st.playerName} (${players.indexOf(activeBusName) + 1}/${players.length})` : st.playerName,
-                });
-            }
+            if (st) applyState(st);
             return GLib.SOURCE_CONTINUE;
         };
 
@@ -149,42 +137,23 @@ export const musicDefinition = {
             const { tokens, sizeMode, settings } = params;
             ctx.contentBox.destroy_all_children();
 
-            const headerActions = [
-                {
-                    icon: settings.sourceMode === 'local' ? 'folder-music-symbolic' : 'multimedia-player-symbolic',
-                    onClick: () => {
-                        const nextMode = ctx.getSettings().sourceMode === 'local' ? 'mpris' : 'local';
-                        ctx.updateSettings({ sourceMode: nextMode });
-                        render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
-                    },
-                },
-            ];
-
-            const { row } = createHeader('audio-x-generic-symbolic', 'MUSIC', tokens, headerActions);
-            sourceLbl = new St.Label({
-                text: '',
-                style: `font-size: 10px; color: ${tokens.accent}; margin-right: 6px;`,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            row.insert_child_at_index(sourceLbl, row.get_n_children() - 1);
-            ctx.contentBox.add_child(row);
-
-            const body = new St.BoxLayout(boxLayoutProps({
+            const root = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
+                x_expand: true,
                 y_expand: true,
-                style: 'spacing: 12px; margin-top: 6px;',
+                style: 'spacing: 16px;',
             }));
 
             if (sizeMode !== 'compact') {
-                const artSize = sizeMode === 'expanded' ? 84 : 62;
+                const artSize = sizeMode === 'expanded' ? 128 : 112;
                 artBin = new St.Bin({
                     width: artSize,
                     height: artSize,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: 'background-color: rgba(255,255,255,0.08); border-radius: 10px;',
-                    child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 24 }),
+                    style: 'background-color: rgba(255,255,255,0.06); border-radius: 14px;',
+                    child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 40 }),
                 });
-                body.add_child(artBin);
+                root.add_child(artBin);
             } else {
                 artBin = null;
             }
@@ -192,33 +161,56 @@ export const musicDefinition = {
             const right = new St.BoxLayout(boxLayoutProps({
                 vertical: true,
                 x_expand: true,
+                y_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
                 style: 'spacing: 4px;',
             }));
 
+            const topRow = new St.BoxLayout(boxLayoutProps({ vertical: false, y_align: Clutter.ActorAlign.CENTER }));
             titleLbl = new St.Label({
-                text: 'Loading...',
-                style: `font-size: 13px; font-weight: 700; color: ${tokens.textPrimary};`,
+                text: "I'm waiting",
+                x_expand: true,
+                style: `font-size: 14px; font-weight: 700; color: ${tokens.textPrimary};`,
             });
+            const modeBtn = new St.Button({
+                style_class: 'nexus-w-icon-btn',
+                child: new St.Icon({
+                    icon_name: settings.sourceMode === 'local' ? 'folder-music-symbolic' : 'emblem-music-symbolic',
+                    icon_size: 13,
+                    style: `color: ${tokens.textMuted};`,
+                }),
+            });
+            modeBtn.connect('clicked', () => {
+                const nextMode = ctx.getSettings().sourceMode === 'local' ? 'mpris' : 'local';
+                ctx.updateSettings({ sourceMode: nextMode });
+                render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
+            });
+            topRow.add_child(titleLbl);
+            topRow.add_child(modeBtn);
+
             artistLbl = new St.Label({
-                text: '',
-                style: `font-size: 11px; color: ${tokens.textMuted};`,
+                text: 'Play something to get going',
+                style: `font-size: 12px; color: ${tokens.textMuted}; margin-bottom: 6px;`,
             });
+
             progress = createProgressBar(0, tokens, 4);
-            timeLbl = new St.Label({
-                text: '',
-                style: `font-size: 10px; color: ${tokens.textMuted};`,
-            });
+
+            const timeRow = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'margin-top: 2px;' }));
+            posLbl = new St.Label({ text: '0:00', x_expand: true, style: `font-size: 10px; color: ${tokens.textMuted};` });
+            durLbl = new St.Label({ text: '0:00', style: `font-size: 10px; color: ${tokens.textMuted};` });
+            timeRow.add_child(posLbl);
+            timeRow.add_child(durLbl);
 
             const controls = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
+                x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 6px; margin-top: 2px;',
+                style: 'spacing: 10px; margin-top: 4px;',
             }));
 
             shuffleBtn = new St.Button({
                 style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'media-playlist-shuffle-symbolic', icon_size: 13 }),
+                child: new St.Icon({ icon_name: 'media-playlist-shuffle-symbolic', icon_size: 14 }),
             });
             shuffleBtn.connect('clicked', () => {
                 if (ctx.getSettings().sourceMode === 'local') {
@@ -233,7 +225,7 @@ export const musicDefinition = {
 
             const prevBtn = new St.Button({
                 style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'media-skip-backward-symbolic', icon_size: 15 }),
+                child: new St.Icon({ icon_name: 'media-skip-backward-symbolic', icon_size: 16 }),
             });
             prevBtn.connect('clicked', () => {
                 if (ctx.getSettings().sourceMode === 'local') {
@@ -244,10 +236,9 @@ export const musicDefinition = {
                 }
             });
 
-            playIcon = new St.Icon({ icon_name: 'media-playback-start-symbolic', icon_size: 16 });
+            playIcon = new St.Icon({ icon_name: 'media-playback-start-symbolic', icon_size: 20 });
             const playBtn = new St.Button({
-                style_class: 'nexus-w-pill-btn',
-                style: `background-color: ${tokens.accentSoft}; color: ${tokens.accent}; border-radius: 999px; padding: 5px 12px;`,
+                style_class: 'nexus-w-icon-btn',
                 child: playIcon,
             });
             playBtn.connect('clicked', () => {
@@ -261,7 +252,7 @@ export const musicDefinition = {
 
             const nextBtn = new St.Button({
                 style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'media-skip-forward-symbolic', icon_size: 15 }),
+                child: new St.Icon({ icon_name: 'media-skip-forward-symbolic', icon_size: 16 }),
             });
             nextBtn.connect('clicked', () => {
                 if (ctx.getSettings().sourceMode === 'local') {
@@ -274,7 +265,7 @@ export const musicDefinition = {
 
             repeatBtn = new St.Button({
                 style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'media-playlist-repeat-symbolic', icon_size: 13 }),
+                child: new St.Icon({ icon_name: 'media-playlist-repeat-symbolic', icon_size: 14 }),
             });
             repeatBtn.connect('clicked', () => {
                 if (ctx.getSettings().sourceMode === 'local') {
@@ -296,26 +287,14 @@ export const musicDefinition = {
             controls.add_child(nextBtn);
             controls.add_child(repeatBtn);
 
-            if (ctx.getSettings().sourceMode === 'mpris' && players.length > 1) {
-                const switchBtn = new St.Button({
-                    style_class: 'nexus-w-icon-btn',
-                    child: new St.Icon({ icon_name: 'object-flip-horizontal-symbolic', icon_size: 13 }),
-                });
-                switchBtn.connect('clicked', () => {
-                    const idx = players.indexOf(activeBusName);
-                    activeBusName = players[(idx + 1) % players.length];
-                    update();
-                });
-                controls.add_child(switchBtn);
-            }
-
-            right.add_child(titleLbl);
+            right.add_child(topRow);
             right.add_child(artistLbl);
             right.add_child(progress.track);
-            right.add_child(timeLbl);
+            right.add_child(timeRow);
             right.add_child(controls);
-            body.add_child(right);
-            ctx.contentBox.add_child(body);
+
+            root.add_child(right);
+            ctx.contentBox.add_child(root);
             update();
         };
 

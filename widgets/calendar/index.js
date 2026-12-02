@@ -6,18 +6,18 @@ import { boxLayoutProps } from '../../utils/compatibility.js';
 export const calendarDefinition = {
     id: 'calendar',
     name: 'Calendar',
-    description: 'Monthly calendar with month navigation, week numbers, and today highlight.',
+    description: 'Two-column desktop calendar with today highlight and monthly grid.',
     category: 'time',
     icon: 'x-office-calendar-symbolic',
-    defaultSpan: { colSpan: 3, rowSpan: 3 },
+    defaultSpan: { colSpan: 4, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
-    maxSpan: { colSpan: 5, rowSpan: 5 },
+    maxSpan: { colSpan: 6, rowSpan: 4 },
     defaultSettings: {
-        firstDayOfWeek: 'monday', // 'monday' | 'sunday'
+        firstDayOfWeek: 'sunday', // 'sunday' | 'monday'
         showWeekNumbers: false,
     },
     configSchema: {
-        firstDayOfWeek: { type: 'enum', label: 'First Day of Week', options: ['monday', 'sunday'] },
+        firstDayOfWeek: { type: 'enum', label: 'First Day of Week', options: ['sunday', 'monday'] },
         showWeekNumbers: { type: 'boolean', label: 'Show Week Numbers' },
     },
     create(ctx) {
@@ -33,113 +33,130 @@ export const calendarDefinition = {
 
             const today = GLib.DateTime.new_now_local();
             const firstOfMonth = GLib.DateTime.new_local(viewYear, viewMonth, 1, 0, 0, 0);
-            const monthTitle = firstOfMonth.format('%B %Y');
+            const isWide = sizeMode !== 'compact';
 
-            // Header with month navigation
+            const root = new St.BoxLayout(boxLayoutProps({
+                vertical: !isWide,
+                x_expand: true,
+                y_expand: true,
+                style: isWide ? 'spacing: 16px;' : 'spacing: 6px;',
+            }));
+
+            // Left Column: Day-of-week + Big Date (like reference screenshot)
+            if (isWide) {
+                const left = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    y_expand: true,
+                    style: 'min-width: 110px;',
+                }));
+                left.add_child(new St.Label({
+                    text: today.format('%A').toUpperCase(),
+                    style: `font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: ${tokens.accent};`,
+                }));
+                left.add_child(new St.Label({
+                    text: String(today.get_day_of_month()),
+                    style: `font-size: 38px; font-weight: 800; color: ${tokens.textPrimary}; margin-top: -2px;`,
+                }));
+
+                const spacer = new St.Widget({ y_expand: true });
+                left.add_child(spacer);
+
+                const agenda = new St.BoxLayout(boxLayoutProps({
+                    vertical: true,
+                    style: `border-left: 2.5px solid ${tokens.accent}; padding-left: 8px;`,
+                }));
+                agenda.add_child(new St.Label({
+                    text: today.format('%B %Y'),
+                    style: `font-size: 11px; font-weight: 600; color: ${tokens.textPrimary};`,
+                }));
+                agenda.add_child(new St.Label({
+                    text: `Week ${today.get_week_of_year()}`,
+                    style: `font-size: 10px; color: ${tokens.textMuted};`,
+                }));
+                left.add_child(agenda);
+                root.add_child(left);
+            }
+
+            // Right Column: Month header + 7-column grid
+            const right = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                x_expand: true,
+                y_expand: true,
+                style: 'spacing: 4px;',
+            }));
+
             const header = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'margin-bottom: 6px;',
             }));
-            const titleLbl = new St.Label({
-                text: monthTitle,
-                style: `font-size: ${sizeMode === 'compact' ? 12 : 14}px; font-weight: 700; color: ${tokens.textPrimary};`,
+            header.add_child(new St.Label({
+                text: firstOfMonth.format('%B').toUpperCase(),
                 x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
+                style: `font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: ${tokens.accent};`,
+            }));
+
             const prevBtn = new St.Button({
                 style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'go-previous-symbolic', icon_size: 13 }),
+                child: new St.Icon({ icon_name: 'go-previous-symbolic', icon_size: 12 }),
             });
             prevBtn.connect('clicked', () => {
                 viewMonth -= 1;
                 if (viewMonth < 1) { viewMonth = 12; viewYear -= 1; }
                 render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
             });
-            const todayBtn = new St.Button({
-                style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'go-home-symbolic', icon_size: 12 }),
-            });
-            todayBtn.connect('clicked', () => {
-                const t = GLib.DateTime.new_now_local();
-                viewYear = t.get_year();
-                viewMonth = t.get_month();
-                render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
-            });
             const nextBtn = new St.Button({
                 style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'go-next-symbolic', icon_size: 13 }),
+                child: new St.Icon({ icon_name: 'go-next-symbolic', icon_size: 12 }),
             });
             nextBtn.connect('clicked', () => {
                 viewMonth += 1;
                 if (viewMonth > 12) { viewMonth = 1; viewYear += 1; }
                 render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
             });
-
-            header.add_child(titleLbl);
             header.add_child(prevBtn);
-            header.add_child(todayBtn);
             header.add_child(nextBtn);
-            ctx.contentBox.add_child(header);
+            right.add_child(header);
 
-            // Weekday labels (localized via GLib)
-            const startMonday = settings.firstDayOfWeek !== 'sunday';
-            const showWk = Boolean(settings.showWeekNumbers) && sizeMode !== 'compact';
-            const weekdayRow = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'margin-bottom: 4px;' }));
-            if (showWk) {
-                weekdayRow.add_child(new St.Label({
-                    text: 'Wk',
-                    style: `font-size: 10px; color: ${tokens.textMuted}; width: 22px; text-align: center;`,
-                }));
-            }
-            // 2024-01-01 was Monday
+            const startMonday = settings.firstDayOfWeek === 'monday';
+            const weekdayRow = new St.BoxLayout(boxLayoutProps({ vertical: false }));
             for (let i = 0; i < 7; i++) {
                 const dayOffset = startMonday ? i : (i + 6) % 7;
                 const refDt = GLib.DateTime.new_local(2024, 1, 1 + dayOffset, 12, 0, 0);
-                const lbl = new St.Label({
-                    text: refDt.format('%a').slice(0, 2),
+                weekdayRow.add_child(new St.Label({
+                    text: refDt.format('%a').slice(0, 1).toUpperCase(),
                     x_expand: true,
                     style: `font-size: 10px; font-weight: 700; color: ${tokens.textMuted}; text-align: center;`,
-                });
-                weekdayRow.add_child(lbl);
+                }));
             }
-            ctx.contentBox.add_child(weekdayRow);
+            right.add_child(weekdayRow);
 
-            // Compute days in month
             const daysInMonth = GLib.Date.get_days_in_month(viewMonth, viewYear);
-            const firstDow = firstOfMonth.get_day_of_week(); // 1=Mon..7=Sun
+            const firstDow = firstOfMonth.get_day_of_week();
             const leadingBlanks = startMonday ? (firstDow - 1) : (firstDow % 7);
 
             const gridBox = new St.BoxLayout(boxLayoutProps({ vertical: true, y_expand: true, style: 'spacing: 2px;' }));
             let day = 1 - leadingBlanks;
 
-            for (let row = 0; row < 6; row++) {
+            for (let r = 0; r < 6; r++) {
                 if (day > daysInMonth) break;
                 const rowBox = new St.BoxLayout(boxLayoutProps({ vertical: false, y_expand: true }));
-                if (showWk) {
-                    const sampleDay = Math.max(1, Math.min(daysInMonth, day));
-                    const wkDt = GLib.DateTime.new_local(viewYear, viewMonth, sampleDay, 12, 0, 0);
-                    rowBox.add_child(new St.Label({
-                        text: String(wkDt.get_week_of_year()),
-                        style: `font-size: 9px; color: ${tokens.textMuted}; width: 22px; text-align: center;`,
-                        y_align: Clutter.ActorAlign.CENTER,
-                    }));
-                }
-
-                for (let col = 0; col < 7; col++) {
+                for (let c = 0; c < 7; c++) {
                     const isValid = day >= 1 && day <= daysInMonth;
                     const isToday = isValid &&
                         viewYear === today.get_year() &&
                         viewMonth === today.get_month() &&
                         day === today.get_day_of_month();
 
-                    const cell = new St.Label({
-                        text: isValid ? String(day) : '',
+                    const cell = new St.Bin({
                         x_expand: true,
                         y_align: Clutter.ActorAlign.CENTER,
-                        style: isToday
-                            ? `font-size: 11px; font-weight: 700; color: #111315; background-color: ${tokens.accent}; border-radius: 6px; padding: 2px 0; text-align: center;`
-                            : `font-size: 11px; color: ${tokens.textPrimary}; padding: 2px 0; text-align: center;`,
+                        x_align: Clutter.ActorAlign.CENTER,
+                        child: new St.Label({
+                            text: isValid ? String(day) : '',
+                            style: isToday
+                                ? `font-size: 11px; font-weight: 800; color: #111315; background-color: ${tokens.accent}; border-radius: 999px; min-width: 22px; padding: 2px 4px; text-align: center;`
+                                : `font-size: 11px; font-weight: 500; color: ${tokens.textPrimary}; min-width: 22px; padding: 2px 4px; text-align: center;`,
+                        }),
                     });
                     rowBox.add_child(cell);
                     day += 1;
@@ -147,7 +164,9 @@ export const calendarDefinition = {
                 gridBox.add_child(rowBox);
             }
 
-            ctx.contentBox.add_child(gridBox);
+            right.add_child(gridBox);
+            root.add_child(right);
+            ctx.contentBox.add_child(root);
         };
 
         return {

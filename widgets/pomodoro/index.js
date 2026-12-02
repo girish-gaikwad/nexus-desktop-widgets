@@ -3,15 +3,14 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader, createProgressBar } from '../common.js';
 
 export const pomodoroDefinition = {
     id: 'pomodoro',
     name: 'Pomodoro',
-    description: 'Focus timer with work sessions, short/long breaks, and session counter.',
+    description: 'Focus & break timer with segmented mode switch and session counter.',
     category: 'time',
     icon: 'alarm-symbolic',
-    defaultSpan: { colSpan: 2, rowSpan: 2 },
+    defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 4, rowSpan: 4 },
     defaultSettings: {
@@ -31,9 +30,8 @@ export const pomodoroDefinition = {
         let remainingSec = (ctx.getSettings().workMinutes || 25) * 60;
         let timerId = 0;
         let timeLbl = null;
-        let modeLbl = null;
-        let progress = null;
-        let playBtnIcon = null;
+        let statusLbl = null;
+        let startBtnLbl = null;
         let lastParams = null;
 
         const durationFor = (m) => {
@@ -50,19 +48,9 @@ export const pomodoroDefinition = {
         };
 
         const syncDisplay = () => {
-            const total = Math.max(1, durationFor(mode));
             if (timeLbl) timeLbl.text = formatSec(remainingSec);
-            if (modeLbl) {
-                const label = mode === 'work' ? 'Focus' : mode === 'short' ? 'Short Break' : 'Long Break';
-                modeLbl.text = `${label} • ${sessions} done`;
-            }
-            if (progress) {
-                const pct = ((total - remainingSec) / total) * 100;
-                progress.update(pct);
-            }
-            if (playBtnIcon) {
-                playBtnIcon.icon_name = running ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
-            }
+            if (statusLbl) statusLbl.text = `Completed: ${sessions} / 4`;
+            if (startBtnLbl) startBtnLbl.text = running ? 'Pause' : 'Start';
         };
 
         const tick = () => {
@@ -82,54 +70,101 @@ export const pomodoroDefinition = {
                 Main.notify('Nexus Pomodoro', 'Break finished! Ready for next focus session.');
             }
             remainingSec = durationFor(mode);
-            syncDisplay();
+            if (lastParams) render({ ...lastParams, tokens: ctx.getTokens() });
             return GLib.SOURCE_CONTINUE;
         };
 
         const render = (params) => {
             lastParams = params;
-            const { tokens, sizeMode } = params;
+            const { tokens } = params;
             ctx.contentBox.destroy_all_children();
 
-            const { row } = createHeader('alarm-symbolic', 'POMODORO', tokens);
-            ctx.contentBox.add_child(row);
-
-            timeLbl = new St.Label({
-                text: formatSec(remainingSec),
-                style: `font-size: ${sizeMode === 'compact' ? 24 : 32}px; font-weight: 700; color: ${tokens.textPrimary}; margin-top: 6px;`,
-                x_align: Clutter.ActorAlign.CENTER,
-            });
-            modeLbl = new St.Label({
-                text: '',
-                style: `font-size: 11px; color: ${tokens.textMuted}; margin-bottom: 6px;`,
-                x_align: Clutter.ActorAlign.CENTER,
-            });
-
-            progress = createProgressBar(0, tokens, 5);
-
-            const controls = new St.BoxLayout(boxLayoutProps({
+            // Segmented Focus | Break pill bar
+            const segBar = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
                 x_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 8px; margin-top: 8px;',
+                style: 'background-color: rgba(255,255,255,0.06); border-radius: 10px; padding: 3px; spacing: 4px;',
             }));
 
-            playBtnIcon = new St.Icon({
-                icon_name: running ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic',
-                icon_size: 15,
+            const focusBtn = new St.Button({
+                style: mode === 'work'
+                    ? `background-color: rgba(255,255,255,0.14); color: ${tokens.textPrimary}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 700;`
+                    : `color: ${tokens.textMuted}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 600;`,
+                child: new St.Label({ text: 'Focus' }),
             });
-            const playBtn = new St.Button({
-                style_class: 'nexus-w-pill-btn',
-                style: `background-color: ${tokens.accentSoft}; color: ${tokens.accent}; border-radius: 999px; padding: 6px 14px;`,
-                child: playBtnIcon,
+            focusBtn.connect('clicked', () => {
+                running = false;
+                mode = 'work';
+                remainingSec = durationFor(mode);
+                render({ ...lastParams, tokens: ctx.getTokens() });
             });
-            playBtn.connect('clicked', () => {
+
+            const breakBtn = new St.Button({
+                style: mode !== 'work'
+                    ? `background-color: rgba(255,255,255,0.14); color: ${tokens.textPrimary}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 700;`
+                    : `color: ${tokens.textMuted}; border-radius: 8px; padding: 4px 16px; font-size: 11px; font-weight: 600;`,
+                child: new St.Label({ text: 'Break' }),
+            });
+            breakBtn.connect('clicked', () => {
+                running = false;
+                mode = 'short';
+                remainingSec = durationFor(mode);
+                render({ ...lastParams, tokens: ctx.getTokens() });
+            });
+
+            segBar.add_child(focusBtn);
+            segBar.add_child(breakBtn);
+            ctx.contentBox.add_child(segBar);
+
+            const body = new St.BoxLayout(boxLayoutProps({
+                vertical: false,
+                y_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 12px; margin-top: 6px;',
+            }));
+
+            const left = new St.BoxLayout(boxLayoutProps({ vertical: true, x_expand: true }));
+            left.add_child(new St.Label({
+                text: mode === 'work' ? 'Focus' : 'Break',
+                style: `font-size: 11px; font-weight: 600; color: ${tokens.textMuted};`,
+            }));
+            timeLbl = new St.Label({
+                text: formatSec(remainingSec),
+                style: `font-size: 28px; font-weight: 800; color: ${tokens.textPrimary};`,
+            });
+            left.add_child(timeLbl);
+
+            statusLbl = new St.Label({
+                text: `Completed: ${sessions} / 4`,
+                style: `font-size: 11px; color: ${tokens.textMuted};`,
+                y_align: Clutter.ActorAlign.START,
+            });
+
+            body.add_child(left);
+            body.add_child(statusLbl);
+            ctx.contentBox.add_child(body);
+
+            const actions = new St.BoxLayout(boxLayoutProps({
+                vertical: false,
+                x_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 8px; margin-top: 4px;',
+            }));
+
+            startBtnLbl = new St.Label({ text: running ? 'Pause' : 'Start' });
+            const startBtn = new St.Button({
+                x_expand: true,
+                style: `background-color: ${tokens.accent}; color: #111315; border-radius: 10px; padding: 7px 18px; font-size: 12px; font-weight: 700;`,
+                child: startBtnLbl,
+            });
+            startBtn.connect('clicked', () => {
                 running = !running;
                 syncDisplay();
             });
 
             const resetBtn = new St.Button({
-                style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'view-refresh-symbolic', icon_size: 14 }),
+                x_expand: true,
+                style: `background-color: rgba(255,255,255,0.08); color: ${tokens.textPrimary}; border-radius: 10px; padding: 7px 18px; font-size: 12px; font-weight: 600;`,
+                child: new St.Label({ text: 'Reset' }),
             });
             resetBtn.connect('clicked', () => {
                 running = false;
@@ -137,25 +172,9 @@ export const pomodoroDefinition = {
                 syncDisplay();
             });
 
-            const skipBtn = new St.Button({
-                style_class: 'nexus-w-icon-btn',
-                child: new St.Icon({ icon_name: 'media-skip-forward-symbolic', icon_size: 14 }),
-            });
-            skipBtn.connect('clicked', () => {
-                running = false;
-                mode = mode === 'work' ? 'short' : 'work';
-                remainingSec = durationFor(mode);
-                syncDisplay();
-            });
-
-            controls.add_child(playBtn);
-            controls.add_child(resetBtn);
-            controls.add_child(skipBtn);
-
-            ctx.contentBox.add_child(timeLbl);
-            ctx.contentBox.add_child(modeLbl);
-            ctx.contentBox.add_child(progress.track);
-            ctx.contentBox.add_child(controls);
+            actions.add_child(startBtn);
+            actions.add_child(resetBtn);
+            ctx.contentBox.add_child(actions);
             syncDisplay();
         };
 

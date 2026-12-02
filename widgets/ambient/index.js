@@ -6,17 +6,17 @@ import { parseHexColor } from '../../themes/tokens.js';
 export const ambientDefinition = {
     id: 'ambient',
     name: 'Ambient Scene',
-    description: 'Efficiency-tuned Cairo ambient animations (Lava Lamp, Particles, Waves).',
+    description: 'Efficiency-tuned Cairo ambient scenes (Visualizer, Lava Lamp, Particles, Waves).',
     category: 'media',
     icon: 'starred-symbolic',
-    defaultSpan: { colSpan: 2, rowSpan: 2 },
+    defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 1, rowSpan: 1 },
     maxSpan: { colSpan: 6, rowSpan: 4 },
     defaultSettings: {
-        scene: 'lava', // 'lava' | 'particles' | 'waves'
+        scene: 'visualizer', // 'visualizer' | 'lava' | 'particles' | 'waves'
     },
     configSchema: {
-        scene: { type: 'enum', label: 'Scene', options: ['lava', 'particles', 'waves'] },
+        scene: { type: 'enum', label: 'Scene', options: ['visualizer', 'lava', 'particles', 'waves'] },
     },
     create(ctx) {
         let timerId = 0;
@@ -24,7 +24,7 @@ export const ambientDefinition = {
         let phase = 0;
         let lastParams = null;
 
-        const particles = Array.from({ length: 16 }, (_, i) => ({
+        const particles = Array.from({ length: 18 }, (_, i) => ({
             x: (i * 0.17) % 1,
             y: (i * 0.29) % 1,
             vx: ((i % 3) - 1) * 0.004 + 0.002,
@@ -40,13 +40,31 @@ export const ambientDefinition = {
 
             const tokens = ctx.getTokens();
             const [ar, ag, ab] = parseHexColor(tokens.accent);
-            const scene = ctx.getSettings().scene || 'lava';
+            const scene = ctx.getSettings().scene || 'visualizer';
 
             cr.setOperator(Cairo.Operator.CLEAR);
             cr.paint();
             cr.setOperator(Cairo.Operator.OVER);
 
-            if (scene === 'lava') {
+            if (scene === 'visualizer') {
+                const bars = 28;
+                const gap = 3;
+                const barW = Math.max(3, (w - (bars - 1) * gap) / bars);
+                for (let i = 0; i < bars; i++) {
+                    const centerDist = 1 - Math.abs((i - (bars - 1) / 2) / (bars / 2));
+                    const wave = 0.45 + 0.55 * Math.abs(Math.sin(phase * 1.6 + i * 0.48));
+                    const barH = Math.max(8, h * 0.82 * (0.18 + 0.82 * centerDist * wave));
+                    const x = i * (barW + gap);
+                    const y = h - barH;
+                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.30 + 0.55 * centerDist);
+                    cr.rectangle(x, y, barW, barH);
+                    cr.fill();
+                    cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.90);
+                    cr.setLineWidth(1);
+                    cr.rectangle(x, y, barW, barH);
+                    cr.stroke();
+                }
+            } else if (scene === 'lava') {
                 for (let i = 0; i < 4; i++) {
                     const bx = w * (0.25 + 0.5 * (0.5 + 0.4 * Math.sin(phase * (0.7 + i * 0.2) + i * 1.8)));
                     const by = h * (0.5 + 0.32 * Math.cos(phase * (0.5 + i * 0.15) + i * 2.1));

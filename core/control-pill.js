@@ -214,7 +214,7 @@ export class ControlPill {
             : workArea.x + Math.round((workArea.width - pillW) / 2);
         const y = savedY >= 0
             ? Math.min(Math.max(workArea.y + 12, savedY), workArea.y + workArea.height - pillH - 12)
-            : workArea.y + workArea.height - pillH - 20;
+            : workArea.y + 14;
 
         this.actor.set_position(x, y);
     }
