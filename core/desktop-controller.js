@@ -129,7 +129,7 @@ export class DesktopController {
             ctx.paint();
             ctx.setOperator(Cairo.Operator.OVER);
 
-            ctx.setSourceRGBA(1, 1, 1, 0.14);
+            ctx.setSourceRGBA(1, 1, 1, 0.07);
             ctx.setLineWidth(1);
 
             for (let r = 0; r < grid.rows; r++) {

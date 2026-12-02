@@ -22,19 +22,19 @@
       <summary>Control pill Y coordinate (-1 for auto-bottom)</summary>
     </key>
     <key name="grid-cell-width" type="i">
-      <default>88</default>
+      <default>140</default>
       <summary>Desktop grid cell width in pixels</summary>
     </key>
     <key name="grid-cell-height" type="i">
-      <default>88</default>
+      <default>140</default>
       <summary>Desktop grid cell height in pixels</summary>
     </key>
     <key name="grid-spacing" type="i">
-      <default>14</default>
+      <default>16</default>
       <summary>Spacing between grid cells in pixels</summary>
     </key>
     <key name="grid-margin" type="i">
-      <default>24</default>
+      <default>28</default>
       <summary>Outer margin around desktop grid in pixels</summary>
     </key>
     <key name="snap-to-grid" type="b">

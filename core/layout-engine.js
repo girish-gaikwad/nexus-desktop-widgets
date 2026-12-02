@@ -69,11 +69,11 @@ export class LayoutEngine {
         return { col, row };
     }
 
-    pixelsToSpan(width, height, minSpan = { colSpan: 1, rowSpan: 1 }, maxSpan = { colSpan: 8, rowSpan: 8 }, workArea = null) {
+    pixelsToSpan(width, height, minSpan = { colSpan: 1, rowSpan: 1 }, maxSpan = { colSpan: 16, rowSpan: 12 }, workArea = null) {
         const rawCols = Math.round((width + this.spacing) / (this.cellWidth + this.spacing));
         const rawRows = Math.round((height + this.spacing) / (this.cellHeight + this.spacing));
-        let colSpan = Math.max(minSpan.colSpan || 1, Math.min(maxSpan.colSpan || 8, rawCols));
-        let rowSpan = Math.max(minSpan.rowSpan || 1, Math.min(maxSpan.rowSpan || 8, rawRows));
+        let colSpan = Math.max(minSpan.colSpan || 1, Math.min(maxSpan.colSpan || 16, rawCols));
+        let rowSpan = Math.max(minSpan.rowSpan || 1, Math.min(maxSpan.rowSpan || 12, rawRows));
         if (workArea) {
             const grid = this.getGridDimensions(workArea);
             colSpan = Math.min(colSpan, grid.cols);

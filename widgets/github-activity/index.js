@@ -16,9 +16,9 @@ export const githubActivityDefinition = {
     description: 'Contribution heatmap, commit count, and recent repository activity.',
     category: 'workspace',
     icon: 'system-users-symbolic',
-    defaultSpan: { colSpan: 4, rowSpan: 2 },
-    minSpan: { colSpan: 2, rowSpan: 2 },
-    maxSpan: { colSpan: 6, rowSpan: 4 },
+    defaultSpan: { colSpan: 3, rowSpan: 2 },
+    minSpan: { colSpan: 2, rowSpan: 1 },
+    maxSpan: { colSpan: 12, rowSpan: 8 },
     defaultSettings: {
         username: 'torvalds',
         refreshMinutes: 30,
@@ -58,7 +58,7 @@ export const githubActivityDefinition = {
             try {
                 const data = await fetchJson(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last`);
                 if (Array.isArray(data?.contributions)) {
-                    contributions = data.contributions.slice(-154);
+                    contributions = data.contributions.slice(-364);
                     totalCommits = contributions.reduce((acc, c) => acc + (c.count || 0), 0);
                     const now = GLib.DateTime.new_now_local();
                     syncedAt = now.format('%H:%M');
@@ -81,7 +81,7 @@ export const githubActivityDefinition = {
             }
         };
 
-        const paintHeatmap = (area, tokens, useGreen, colsCount) => {
+        const paintHeatmap = (area, tokens, useGreen) => {
             const [w, h] = area.get_surface_size();
             if (w <= 0 || h <= 0) return;
             const cr = area.get_context();
@@ -94,24 +94,27 @@ export const githubActivityDefinition = {
             const [ar, ag, ab] = parseHexColor(tokens.accent);
             const [tr, tg, tb] = parseHexColor(tokens.textPrimary);
 
-            const cols = colsCount;
             const rows = 7;
-            const showLabels = cols >= 16;
-            const labelW = showLabels ? 24 : 0;
-            const headerH = showLabels ? 14 : 0;
+            const showLabels = w >= 200;
+            const labelW = showLabels ? 26 : 0;
+            const headerH = showLabels ? 16 : 0;
             const gridW = Math.max(40, w - labelW);
             const gridH = Math.max(30, h - headerH);
             const gap = 3;
-            const cellSize = Math.max(4, Math.min(
-                Math.floor((gridW - (cols - 1) * gap) / cols),
-                Math.floor((gridH - (rows - 1) * gap) / rows)
+            const cellSize = Math.max(5, Math.floor((gridH - (rows - 1) * gap) / rows));
+            const cols = Math.max(8, Math.min(52, Math.floor((gridW + gap) / (cellSize + gap))));
+            const finalCell = Math.max(4, Math.min(
+                cellSize,
+                Math.floor((gridW - (cols - 1) * gap) / cols)
             ));
+            const offsetX = labelW + Math.max(0, Math.floor((gridW - (cols * finalCell + (cols - 1) * gap)) / 2));
+            const offsetY = headerH + Math.max(0, Math.floor((gridH - (rows * finalCell + (rows - 1) * gap)) / 2));
 
             if (showLabels) {
                 cr.setSourceRGBA(tr / 255, tg / 255, tb / 255, 0.55);
-                cr.setFontSize(9);
+                cr.setFontSize(9.5);
                 for (const [rIdx, label] of [[1, 'Mon'], [3, 'Wed'], [5, 'Fri']]) {
-                    cr.moveTo(0, headerH + rIdx * (cellSize + gap) + cellSize - 1);
+                    cr.moveTo(0, offsetY + rIdx * (finalCell + gap) + finalCell - 1);
                     cr.showText(label);
                 }
 
@@ -123,7 +126,7 @@ export const githubActivityDefinition = {
                     const m = dt.get_month() - 1;
                     if (m !== lastMonth) {
                         lastMonth = m;
-                        cr.moveTo(labelW + c * (cellSize + gap), 10);
+                        cr.moveTo(offsetX + c * (finalCell + gap), 11);
                         cr.showText(MONTHS[m] || '');
                     }
                 }
@@ -142,8 +145,8 @@ export const githubActivityDefinition = {
                     const idx = c * 7 + r;
                     const entry = slice[idx];
                     const level = entry ? Math.min(4, entry.level || 0) : 0;
-                    const x = labelW + c * (cellSize + gap);
-                    const y = headerH + r * (cellSize + gap);
+                    const x = offsetX + c * (finalCell + gap);
+                    const y = offsetY + r * (finalCell + gap);
 
                     if (level === 0) {
                         cr.setSourceRGBA(1, 1, 1, 0.09);
@@ -154,7 +157,7 @@ export const githubActivityDefinition = {
                         const alpha = 0.25 + level * 0.19;
                         cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, alpha);
                     }
-                    cr.rectangle(x, y, cellSize, cellSize);
+                    cr.rectangle(x, y, finalCell, finalCell);
                     cr.fill();
                 }
             }
@@ -183,13 +186,12 @@ export const githubActivityDefinition = {
             top.add_child(createStatusPill(`${totalCommits}`, tokens));
             ctx.contentBox.add_child(top);
 
-            const colsCount = sizeMode === 'compact' ? 10 : sizeMode === 'expanded' ? 22 : 18;
             const canvas = new St.DrawingArea({
                 x_expand: true,
                 y_expand: true,
                 style: `min-height: ${sizeMode === 'compact' ? 58 : 88}px;`,
             });
-            canvas.connect('repaint', (area) => paintHeatmap(area, tokens, Boolean(settings.useGitHubGreen), colsCount));
+            canvas.connect('repaint', (area) => paintHeatmap(area, tokens, Boolean(settings.useGitHubGreen)));
             ctx.contentBox.add_child(canvas);
 
             if (sizeMode === 'expanded' && recentEvents.length > 0) {
