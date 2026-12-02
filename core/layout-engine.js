@@ -6,8 +6,8 @@
  */
 export class LayoutEngine {
     constructor(config = {}) {
-        this.cellWidth = Math.max(40, config.cellWidth || 88);
-        this.cellHeight = Math.max(40, config.cellHeight || 88);
+        this.cellWidth = Math.max(40, config.cellWidth || 110);
+        this.cellHeight = Math.max(40, config.cellHeight || 110);
         this.spacing = Math.max(0, config.spacing ?? 14);
         this.margin = Math.max(0, config.margin ?? 24);
     }
