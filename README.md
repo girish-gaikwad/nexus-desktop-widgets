@@ -2,7 +2,26 @@
 
 A native GNOME Shell desktop widget ecosystem built with GJS, St/Clutter, Cairo, and a GTK4/Libadwaita Widget Manager.
 
-**Recommended GitHub repository name:** `nexus-desktop-widgets`
+---
+
+## Demo
+
+### Dark Bento Mode (Green Accent)
+![Nexus Widgets — Dark Bento Demo](docs/screenshots/demo-dark-bento.png)
+
+### Light Bento Mode (Orange Accent)
+![Nexus Widgets — Light Bento Demo](docs/screenshots/demo-light-bento.png)
+
+---
+
+## Collaborate & Add Your Own Style of Widgets
+
+> **Want to build your own desktop widget or visual style?**
+> Collaborators and contributors are warmly invited! Feel free to fork this repo, design your own style of widgets (custom Bento cards, Cairo visuals, system monitors, or workspace tools), and open a Pull Request.
+>
+> - Register your widget metadata in [`widgets/catalog.js`](widgets/catalog.js) and register its module in [`widgets/index.js`](widgets/index.js)
+> - Implement the widget UI under `widgets/<your-widget>/index.js` using shared components in `widgets/ui/`
+> - Keep repo media/screenshots organized under `docs/screenshots/`
 
 ---
 
