@@ -1,4 +1,5 @@
 import Adw from 'gi://Adw';
+import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { WIDGET_CATALOG } from '../../widgets/catalog.js';
 import { LayoutEngine, layoutFor } from '../../core/layout-engine.js';
@@ -126,6 +127,41 @@ function openInstanceConfigDialog(parentWindow, instId, def, persistence, onChan
         }));
     }
 
+    const pendingFlushers = [];
+    const bindDebouncedTextRow = (row, key) => {
+        let timerId = 0;
+        const commit = () => {
+            if (timerId) {
+                GLib.Source.remove(timerId);
+                timerId = 0;
+            }
+            if (currentSettings[key] === row.text) return;
+            currentSettings[key] = row.text;
+            persistence.updateInstance(instId, { settings: { ...currentSettings } });
+            persistence.save();
+            onChanged();
+        };
+        row.connect('changed', () => {
+            if (timerId) {
+                GLib.Source.remove(timerId);
+                timerId = 0;
+            }
+            timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 450, () => {
+                timerId = 0;
+                commit();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        pendingFlushers.push(commit);
+    };
+
+    win.connect('close-request', () => {
+        for (const flush of pendingFlushers) {
+            flush();
+        }
+        return false;
+    });
+
     for (const [key, field] of Object.entries(schema)) {
         if (field.type === 'segmented') {
             const row = new Adw.ActionRow({
@@ -212,11 +248,7 @@ function openInstanceConfigDialog(parentWindow, instId, def, persistence, onChan
                 title: field.label,
                 text: String(currentSettings[key] || ''),
             });
-            row.connect('changed', () => {
-                currentSettings[key] = row.text;
-                persistence.updateInstance(instId, { settings: { ...currentSettings } });
-                persistence.save();
-            });
+            bindDebouncedTextRow(row, key);
             settingsGroup.add(row);
         } else if (field.type === 'folder') {
             const row = new Adw.EntryRow({
@@ -244,24 +276,14 @@ function openInstanceConfigDialog(parentWindow, instId, def, persistence, onChan
                 }
             });
             row.add_suffix(pickBtn);
-            row.connect('changed', () => {
-                currentSettings[key] = row.text;
-                persistence.updateInstance(instId, { settings: { ...currentSettings } });
-                persistence.save();
-                onChanged();
-            });
+            bindDebouncedTextRow(row, key);
             settingsGroup.add(row);
         } else if (field.type === 'string') {
             const row = new Adw.EntryRow({
                 title: field.label,
                 text: String(currentSettings[key] || ''),
             });
-            row.connect('changed', () => {
-                currentSettings[key] = row.text;
-                persistence.updateInstance(instId, { settings: { ...currentSettings } });
-                persistence.save();
-                onChanged();
-            });
+            bindDebouncedTextRow(row, key);
             settingsGroup.add(row);
         }
     }

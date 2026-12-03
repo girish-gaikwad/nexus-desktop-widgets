@@ -23,6 +23,15 @@ import {
     migrateLegacyAppearance,
     PersistenceManager,
 } from '../managers/persistence-manager.js';
+import {
+    buildGitHubHeaders,
+    createEmptyGitHubState,
+    formatGitHubApiError,
+    formatGitHubEvent,
+    formatRepoFallback,
+    isCacheValidForUser,
+    sameUsername,
+} from '../widgets/github-activity/helpers.js';
 
 let passed = 0;
 let failed = 0;
@@ -284,6 +293,39 @@ function assertEqual(actual, expected, msg) {
     unsub();
     bus.emit('ping');
     assertEqual(count, 1, 'EventBus delivers and unsubscribes cleanly');
+}
+
+// 7. GitHub Activity cache & state helpers tests
+{
+    assert(sameUsername('girish-gaikwad', ' Girish-Gaikwad '), 'Compares GitHub usernames case-insensitively and trimmed');
+    assert(!sameUsername('torvalds', 'girish-gaikwad'), 'Distinguishes different GitHub usernames');
+
+    const empty = createEmptyGitHubState(' girish-gaikwad ');
+    assertEqual(empty.username, 'girish-gaikwad', 'Empty GitHub state normalizes username');
+    assertEqual(empty.reposCount, null, 'Empty GitHub state resets reposCount');
+    assertEqual(empty.followersCount, null, 'Empty GitHub state resets followersCount');
+    assertEqual(empty.recentEvents.length, 0, 'Empty GitHub state clears recentEvents');
+
+    const torvaldsCache = {
+        username: 'torvalds',
+        contributions: [{ date: '2026-12-01', count: 5, level: 2 }],
+        reposCount: 13,
+        followersCount: 333927,
+    };
+    assert(isCacheValidForUser(torvaldsCache, 'Torvalds'), 'Accepts cache matching current username');
+    assert(!isCacheValidForUser(torvaldsCache, 'girish-gaikwad'), 'Rejects cache belonging to another username');
+    assert(!isCacheValidForUser({ contributions: [] }, 'girish-gaikwad'), 'Rejects legacy cache without username field');
+
+    const anonHeaders = buildGitHubHeaders('   ');
+    assertEqual(anonHeaders.Accept, 'application/vnd.github+json', 'Includes GitHub JSON Accept header');
+    assert(!('Authorization' in anonHeaders), 'Omits Authorization header when token is blank');
+    const authHeaders = buildGitHubHeaders(' ghp_test123 ');
+    assertEqual(authHeaders.Authorization, 'Bearer ghp_test123', 'Trims and sets Bearer token when provided');
+
+    assertEqual(formatGitHubEvent({ type: 'PushEvent', repo: { name: 'girish-gaikwad/nexus-desktop-widgets' } }), 'Push · girish-gaikwad/nexus-desktop-widgets', 'Formats GitHub push event');
+    assertEqual(formatRepoFallback({ full_name: 'girish-gaikwad/nexus-desktop-widgets' }), 'Updated · girish-gaikwad/nexus-desktop-widgets', 'Formats repo fallback item');
+    assertEqual(formatGitHubApiError(new Error('HTTP 403'), false), 'Rate limited · add token', 'Maps 403 without token to helpful rate-limit message');
+    assertEqual(formatGitHubApiError(new Error('HTTP 404'), false), 'GitHub user not found', 'Maps 404 to user-not-found message');
 }
 
 print(`\nTests completed: ${passed} passed, 0 failed.`);

@@ -13,6 +13,16 @@ import {
 } from '../ui/components.js';
 import { fetchJson } from '../../utils/http.js';
 import { getCacheDir, readJsonFile, writeJsonAtomic } from '../../utils/filesystem.js';
+import {
+    buildGitHubHeaders,
+    createEmptyGitHubState,
+    formatGitHubApiError,
+    formatGitHubEvent,
+    formatRepoFallback,
+    isCacheValidForUser,
+    normalizeUsername,
+    sameUsername,
+} from './helpers.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -52,64 +62,140 @@ export const githubActivityDefinition = {
     },
     create(ctx) {
         let timerId = 0;
-        let contributions = [];
-        let recentEvents = [];
-        let totalCommits = 0;
-        let reposCount = null;
-        let followersCount = null;
-        let syncedAt = '--:--';
+        let debounceId = 0;
+        let fetchSeq = 0;
+        let destroyed = false;
+        let lastToken = '';
+        let state = createEmptyGitHubState();
         let lastParams = null;
 
         const cachePath = GLib.build_filenamev([getCacheDir(), `github-heatmap-${ctx.instanceId}.json`]);
 
-        const loadCache = () => {
+        const resetForUsername = (username) => {
+            state = createEmptyGitHubState(username);
+        };
+
+        const loadCache = (expectedUser = ctx.getSettings().username) => {
+            const username = normalizeUsername(expectedUser);
             const cached = readJsonFile(cachePath, null);
-            if (cached?.contributions) {
-                contributions = cached.contributions;
-                recentEvents = cached.recentEvents || [];
-                totalCommits = cached.totalCommits || 0;
-                reposCount = cached.reposCount ?? null;
-                followersCount = cached.followersCount ?? null;
-                syncedAt = cached.syncedAt || '--:--';
+            if (isCacheValidForUser(cached, username)) {
+                state = {
+                    username,
+                    contributions: cached.contributions,
+                    recentEvents: Array.isArray(cached.recentEvents) ? cached.recentEvents : [],
+                    totalCommits: cached.totalCommits || 0,
+                    reposCount: cached.reposCount ?? null,
+                    followersCount: cached.followersCount ?? null,
+                    syncedAt: cached.syncedAt || '--:--',
+                    statusNote: '',
+                };
+            } else {
+                resetForUsername(username);
+            }
+        };
+
+        const safeRender = () => {
+            if (!destroyed && lastParams) {
+                render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
             }
         };
 
         const fetchContributions = async () => {
+            if (destroyed) return;
             const s = ctx.getSettings();
-            const username = (s.username || '').trim();
-            if (!username) return;
-            const headers = s.token ? { Authorization: `Bearer ${s.token}` } : {};
+            const username = normalizeUsername(s.username);
+            const token = String(s.token || '').trim();
+            lastToken = token;
+
+            if (!username) {
+                resetForUsername('');
+                safeRender();
+                return;
+            }
+            if (!sameUsername(state.username, username)) {
+                resetForUsername(username);
+                safeRender();
+            } else {
+                state.username = username;
+            }
+
+            const seq = ++fetchSeq;
+            const headers = buildGitHubHeaders(token);
+
             try {
                 const data = await fetchJson(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last`);
+                if (destroyed || seq !== fetchSeq) return;
                 if (Array.isArray(data?.contributions)) {
-                    contributions = data.contributions.slice(-364);
-                    totalCommits = contributions.reduce((acc, c) => acc + (c.count || 0), 0);
-                    syncedAt = GLib.DateTime.new_now_local().format('%H:%M');
+                    state.contributions = data.contributions.slice(-364);
+                    state.totalCommits = state.contributions.reduce((acc, c) => acc + (c.count || 0), 0);
+                    state.syncedAt = GLib.DateTime.new_now_local().format('%H:%M');
                 }
             } catch (_e) {
-                // Keep cached
+                if (destroyed || seq !== fetchSeq) return;
             }
+
+            let profileOk = false;
             try {
                 const profile = await fetchJson(`https://api.github.com/users/${encodeURIComponent(username)}`, headers);
+                if (destroyed || seq !== fetchSeq) return;
                 if (profile && typeof profile.public_repos === 'number') {
-                    reposCount = profile.public_repos;
-                    followersCount = profile.followers ?? null;
+                    state.reposCount = profile.public_repos;
+                    state.followersCount = typeof profile.followers === 'number' ? profile.followers : null;
+                    state.statusNote = '';
+                    profileOk = true;
                 }
-            } catch (_e) {
-                // Optional profile stats
+            } catch (e) {
+                if (destroyed || seq !== fetchSeq) return;
+                state.statusNote = formatGitHubApiError(e, Boolean(token));
             }
+
             try {
                 const evts = await fetchJson(`https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=3`, headers);
+                if (destroyed || seq !== fetchSeq) return;
                 if (Array.isArray(evts)) {
-                    recentEvents = evts.map(e => `${String(e.type || '').replace('Event', '')} · ${e.repo?.name || ''}`);
+                    if (evts.length > 0) {
+                        state.recentEvents = evts.map(formatGitHubEvent);
+                    } else {
+                        const repos = await fetchJson(`https://api.github.com/users/${encodeURIComponent(username)}/repos?sort=pushed&per_page=2`, headers);
+                        if (destroyed || seq !== fetchSeq) return;
+                        state.recentEvents = Array.isArray(repos)
+                            ? repos.map(formatRepoFallback).filter(Boolean)
+                            : [];
+                    }
+                    if (!profileOk && state.statusNote === 'Rate limited · add token') {
+                        state.statusNote = '';
+                    }
                 }
-            } catch (_e) {
-                // Optional feed
+            } catch (e) {
+                if (destroyed || seq !== fetchSeq) return;
+                if (!profileOk && !state.statusNote) {
+                    state.statusNote = formatGitHubApiError(e, Boolean(token));
+                }
             }
-            writeJsonAtomic(cachePath, { contributions, recentEvents, totalCommits, reposCount, followersCount, syncedAt });
-            if (lastParams) {
-                render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
+
+            if (destroyed || seq !== fetchSeq) return;
+            writeJsonAtomic(cachePath, {
+                username: state.username,
+                contributions: state.contributions,
+                recentEvents: state.recentEvents,
+                totalCommits: state.totalCommits,
+                reposCount: state.reposCount,
+                followersCount: state.followersCount,
+                syncedAt: state.syncedAt,
+            });
+            safeRender();
+        };
+
+        const scheduleFetch = (delayMs = 1200) => {
+            if (debounceId) {
+                ctx.tracker.removeTimer(debounceId);
+                debounceId = 0;
             }
+            debounceId = ctx.tracker.addTimeout(GLib.PRIORITY_DEFAULT, delayMs, () => {
+                debounceId = 0;
+                fetchContributions();
+                return GLib.SOURCE_REMOVE;
+            });
         };
 
         const roundedCell = (cr, x, y, size, rad) => {
@@ -182,7 +268,7 @@ export const githubActivityDefinition = {
                     [0.224, 0.827, 0.325],
                 ];
 
-                const slice = contributions.slice(-(cols * 7));
+                const slice = state.contributions.slice(-(cols * 7));
                 const cellRad = Math.max(1.5, Math.min(3.5, finalCell * 0.26));
                 for (let c = 0; c < cols; c++) {
                     for (let r = 0; r < rows; r++) {
@@ -216,11 +302,12 @@ export const githubActivityDefinition = {
             ctx.contentBox.destroy_all_children();
 
             const ghAccent = (settings.useGitHubGreen && !tokens.tintEnabled) ? tokens.palette.githubGreen : tokens.accent;
-            const streak = computeStreak(contributions);
+            const streak = computeStreak(state.contributions);
+            const displayUser = normalizeUsername(settings.username) || 'github';
 
-            const { row } = WidgetHeader('github', `@${settings.username || 'github'}`, tokens, {
+            const { row } = WidgetHeader('github', `@${displayUser}`, tokens, {
                 accent: ghAccent,
-                badge: `${totalCommits} commits`,
+                badge: `${state.totalCommits} commits`,
                 compact: sizeMode === 'compact',
             });
             ctx.contentBox.add_child(row);
@@ -231,8 +318,8 @@ export const githubActivityDefinition = {
                     style: `spacing: ${tokens.spacing.sm}px; margin-top: 6px;`,
                 }));
                 statsRow.add_child(StatPill(`${streak}d streak`, tokens, { color: ghAccent }));
-                if (reposCount !== null) statsRow.add_child(StatPill(`${reposCount} repos`, tokens, { subtle: true }));
-                if (followersCount !== null) statsRow.add_child(StatPill(`${followersCount} followers`, tokens, { subtle: true }));
+                if (state.reposCount !== null) statsRow.add_child(StatPill(`${state.reposCount} repos`, tokens, { subtle: true }));
+                if (state.followersCount !== null) statsRow.add_child(StatPill(`${state.followersCount} followers`, tokens, { subtle: true }));
                 ctx.contentBox.add_child(statsRow);
             }
 
@@ -244,13 +331,13 @@ export const githubActivityDefinition = {
             canvas.connect('repaint', (area) => paintHeatmap(area, tokens, Boolean(settings.useGitHubGreen)));
             ctx.contentBox.add_child(canvas);
 
-            if (sizeMode === 'expanded' && recentEvents.length > 0) {
+            if (sizeMode === 'expanded' && state.recentEvents.length > 0) {
                 ctx.contentBox.add_child(Divider(tokens, { margin: 5 }));
                 const feed = new St.BoxLayout(boxLayoutProps({
                     vertical: true,
                     style: `spacing: ${tokens.spacing.xs}px;`,
                 }));
-                for (const ev of recentEvents.slice(0, 2)) {
+                for (const ev of state.recentEvents.slice(0, 2)) {
                     const evRow = new St.BoxLayout(boxLayoutProps({
                         vertical: false,
                         y_align: Clutter.ActorAlign.CENTER,
@@ -273,17 +360,27 @@ export const githubActivityDefinition = {
                     y_align: Clutter.ActorAlign.CENTER,
                     style: 'margin-top: 4px;',
                 }));
-                footer.add_child(new St.Label({
-                    text: `Synced ${syncedAt}`,
+                const syncText = state.statusNote
+                    ? `${state.statusNote} · Synced ${state.syncedAt}`
+                    : `Synced ${state.syncedAt}`;
+                footer.add_child(setEllipsize(new St.Label({
+                    text: syncText,
                     x_expand: true,
                     style: `font-family: "${tokens.monoFamily}"; font-size: 9.5px; color: ${tokens.textMuted};`,
-                }));
+                })));
                 footer.add_child(new St.Label({
                     text: 'Less ···· More',
                     style: `font-family: "${tokens.monoFamily}"; font-size: 9.5px; color: ${tokens.textMuted};`,
                 }));
                 ctx.contentBox.add_child(footer);
             }
+        };
+
+        const clearTimers = () => {
+            ctx.tracker.removeTimer(timerId);
+            timerId = 0;
+            ctx.tracker.removeTimer(debounceId);
+            debounceId = 0;
         };
 
         const startTimer = () => {
@@ -296,13 +393,37 @@ export const githubActivityDefinition = {
         };
 
         return {
-            mount: () => { loadCache(); fetchContributions(); startTimer(); },
+            mount: () => {
+                lastToken = String(ctx.getSettings().token || '').trim();
+                loadCache();
+                fetchContributions();
+                startTimer();
+            },
             render,
-            configure: (p) => { render(p); fetchContributions(); startTimer(); },
+            configure: (p) => {
+                const nextUser = normalizeUsername(p.settings.username);
+                const nextToken = String(p.settings.token || '').trim();
+                const userChanged = !sameUsername(state.username, nextUser);
+                const tokenChanged = nextToken !== lastToken;
+
+                if (userChanged) {
+                    fetchSeq += 1;
+                    loadCache(nextUser);
+                }
+                lastToken = nextToken;
+                render(p);
+                if (userChanged || tokenChanged) {
+                    scheduleFetch(1200);
+                }
+                startTimer();
+            },
             onThemeChanged: () => { if (lastParams) render({ ...lastParams, tokens: ctx.getTokens() }); },
-            suspend: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },
+            suspend: clearTimers,
             resume: startTimer,
-            destroy: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },
+            destroy: () => {
+                destroyed = true;
+                clearTimers();
+            },
         };
     },
 };
