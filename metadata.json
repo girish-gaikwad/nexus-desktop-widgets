@@ -1,7 +1,7 @@
 {
   "uuid": "nexus-desktop-widgets@girish.dev",
   "name": "Nexus Widgets",
-  "description": "Native GNOME Shell desktop widget ecosystem with a responsive grid engine, multi-instance widgets, Liquid Glass & theme engine, and GTK4/Libadwaita management.",
+  "description": "Native GNOME Shell desktop widget ecosystem with an adaptive Bento grid, Light & Dark design system, custom SVG icons, and a GTK4/Libadwaita Widget Manager.",
   "shell-version": [
     "45",
     "46",
@@ -10,6 +10,6 @@
   ],
   "settings-schema": "org.gnome.shell.extensions.nexus-desktop-widgets",
   "url": "https://github.com/girish-gaikwad/nexus-desktop-widgets",
-  "version": 1,
-  "version-name": "1.0.0"
+  "version": 2,
+  "version-name": "1.1.0"
 }

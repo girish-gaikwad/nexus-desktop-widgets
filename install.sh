@@ -12,6 +12,10 @@ echo "Installing ${UUID} to ${DEST_DIR}..."
 mkdir -p "${DEST_DIR}"
 rsync -a --delete \
     --exclude '.git' \
+    --exclude '.github' \
+    --exclude '.gitignore' \
+    --exclude 'dist' \
+    --exclude 'scripts' \
     --exclude 'tests' \
     --exclude 'docs' \
     "${SRC_DIR}/" "${DEST_DIR}/"

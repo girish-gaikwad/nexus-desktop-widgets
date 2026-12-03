@@ -27,7 +27,11 @@ A native GNOME Shell desktop widget ecosystem built with GJS, St/Clutter, Cairo,
 
 ## Download Latest Extension
 
-- **Latest Release (ZIP / Tarball):** [Download from GitHub Releases](https://github.com/girish-gaikwad/nexus-desktop-widgets/releases/latest)
+- **Latest Release (Extension ZIP):** [Download from GitHub Releases](https://github.com/girish-gaikwad/nexus-desktop-widgets/releases/latest)
+  ```bash
+  gnome-extensions install --force nexus-desktop-widgets@girish.dev.shell-extension.zip
+  gnome-extensions enable nexus-desktop-widgets@girish.dev
+  ```
 - **From Source:**
 
 ```bash
