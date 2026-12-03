@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="pcSun" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE57F"/>
+      <stop offset="100%" stop-color="#FF9E40"/>
+    </linearGradient>
+    <linearGradient id="pcCloud" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F3F7FC"/>
+      <stop offset="100%" stop-color="#B9C9DC"/>
+    </linearGradient>
+  </defs>
+  <circle cx="11.5" cy="12" r="5" fill="url(#pcSun)"/>
+  <path d="M22.5 23.5H10a4.8 4.8 0 0 1-.5-9.57A6.5 6.5 0 0 1 22.1 15.5a4.1 4.1 0 0 1 .4 8z" fill="url(#pcCloud)"/>
+</svg>

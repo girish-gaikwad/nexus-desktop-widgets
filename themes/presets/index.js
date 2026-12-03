@@ -1,297 +1,91 @@
 /**
- * Eight distinct visual theme presets for Nexus Widgets:
- * - nexus-original (dark graphite + muted neutral + pista/green accent)
- * - grid-desktop (Grid Desktop-inspired crisp adaptive cards)
- * - desktop-widgets (Desktop Widgets-inspired glass & tint)
- * - paper (light, clean, understated)
- * - cyberpunk (futuristic neon)
- * - liquid-glass (translucent refractive glass)
- * - anime (expressive warm sakura/coral treatment)
- * - obsidian (minimal deep dark aesthetic)
+ * Two curated themes: Light and Dark, plus 6 accent swatches.
  */
 
-export const THEME_PRESETS = {
-    'nexus-original': {
-        id: 'nexus-original',
-        name: 'Nexus Original',
-        description: 'Visual Identity 2.0 — deep graphite surfaces, crisp typography, and per-widget accent colors.',
-        dark: {
-            surfaceHex: '#17191D',
-            elevatedHex: '#1D2025',
-            textPrimary: '#F2F4F7',
-            textSecondary: '#A0A8B5',
-            textMuted: '#707987',
-            accent: '#8BC99A',
-            borderHex: '#303640',
-            borderAlpha: 0.85,
-            borderWidth: 1,
-            opacity: 0.90,
-            radius: 18,
-            fontFamily: 'Inter, Fira Sans, Cantarell, Sans',
-            glassEnabled: false,
-            shadow: '0 14px 36px rgba(0, 0, 0, 0.42)',
-        },
-        light: {
-            surfaceHex: '#EEF1EF',
-            textPrimary: '#1A1D1B',
-            textMuted: 'rgba(26, 29, 27, 0.62)',
-            accent: '#4F8A59',
-            borderHex: '#4F8A59',
-            borderAlpha: 0.22,
-            borderWidth: 1,
-            opacity: 0.92,
-            radius: 14,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 8px 22px rgba(0, 0, 0, 0.10)',
-        },
-    },
+export const ACCENT_SWATCHES = [
+    { id: 'violet', name: 'Violet', light: '#6B4EFF', dark: '#7B5CFF', onAccent: '#FFFFFF' },
+    { id: 'blue',   name: 'Blue',   light: '#2563EB', dark: '#4C8DFF', onAccent: '#FFFFFF' },
+    { id: 'teal',   name: 'Teal',   light: '#0D9488', dark: '#2DD4BF', onAccent: '#0B0C0E' },
+    { id: 'green',  name: 'Green',  light: '#12B76A', dark: '#2BD48A', onAccent: '#0B0C0E' },
+    { id: 'orange', name: 'Orange', light: '#FF4A1C', dark: '#FF5A2C', onAccent: '#FFFFFF' },
+    { id: 'pink',   name: 'Pink',   light: '#E11D74', dark: '#FF4D94', onAccent: '#FFFFFF' },
+];
 
-    'grid-desktop': {
-        id: 'grid-desktop',
-        name: 'Grid Desktop',
-        description: 'Crisp, structured cards inspired by Grid Desktop with strong visual hierarchy.',
-        dark: {
-            surfaceHex: '#1E2126',
-            textPrimary: '#F3F4F6',
-            textMuted: 'rgba(243, 244, 246, 0.65)',
-            accent: '#4E9A06',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.10,
-            borderWidth: 1,
-            opacity: 0.94,
-            radius: 16,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 10px 26px rgba(0, 0, 0, 0.34)',
-        },
-        light: {
-            surfaceHex: '#F7F8FA',
-            textPrimary: '#181A1F',
-            textMuted: 'rgba(24, 26, 31, 0.62)',
-            accent: '#3A7D44',
-            borderHex: '#000000',
-            borderAlpha: 0.08,
-            borderWidth: 1,
-            opacity: 0.96,
-            radius: 16,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 8px 20px rgba(0, 0, 0, 0.09)',
-        },
-    },
-
-    'desktop-widgets': {
-        id: 'desktop-widgets',
-        name: 'Desktop Widgets Glass',
-        description: 'Translucent glass surfaces with adaptive contrast inspired by Desktop Widgets.',
-        dark: {
-            surfaceHex: '#1A1C20',
-            textPrimary: '#FFFFFF',
-            textMuted: 'rgba(255, 255, 255, 0.72)',
-            accent: '#76B984',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.20,
-            borderWidth: 1,
-            opacity: 0.65,
-            radius: 20,
-            fontFamily: 'Sans',
-            glassEnabled: true,
-            glassMode: 'regular',
-            shadow: '0 10px 30px rgba(0, 0, 0, 0.25)',
-        },
-        light: {
-            surfaceHex: '#F2F4F7',
-            textPrimary: '#141619',
-            textMuted: 'rgba(20, 22, 25, 0.68)',
-            accent: '#3A944A',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.45,
-            borderWidth: 1,
-            opacity: 0.65,
-            radius: 20,
-            fontFamily: 'Sans',
-            glassEnabled: true,
-            glassMode: 'regular',
-            shadow: '0 10px 26px rgba(0, 0, 0, 0.12)',
-        },
-    },
-
-    'paper': {
-        id: 'paper',
-        name: 'Paper',
-        description: 'Light, clean, understated editorial surface.',
-        dark: {
-            surfaceHex: '#F4F1EA',
-            textPrimary: '#1F2320',
-            textMuted: 'rgba(31, 35, 32, 0.60)',
-            accent: '#4A7C59',
-            borderHex: '#C8C2B6',
-            borderAlpha: 0.70,
-            borderWidth: 1,
-            opacity: 0.96,
-            radius: 10,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 4px 14px rgba(0, 0, 0, 0.10)',
-        },
-        light: {
-            surfaceHex: '#F9F7F2',
-            textPrimary: '#1F2320',
-            textMuted: 'rgba(31, 35, 32, 0.60)',
-            accent: '#4A7C59',
-            borderHex: '#D8D3C8',
-            borderAlpha: 0.85,
-            borderWidth: 1,
-            opacity: 0.98,
-            radius: 10,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 4px 14px rgba(0, 0, 0, 0.08)',
-        },
-    },
-
-    'cyberpunk': {
-        id: 'cyberpunk',
-        name: 'Cyberpunk',
-        description: 'High-contrast nocturnal grid with neon cyan and magenta accents.',
-        dark: {
-            surfaceHex: '#0D0E14',
-            textPrimary: '#E8FCFF',
-            textMuted: 'rgba(232, 252, 255, 0.66)',
-            accent: '#00F0FF',
-            borderHex: '#00F0FF',
-            borderAlpha: 0.42,
-            borderWidth: 1,
-            opacity: 0.92,
-            radius: 6,
-            fontFamily: 'Monospace',
-            glassEnabled: false,
-            shadow: '0 0 18px rgba(0, 240, 255, 0.16)',
-        },
-        light: {
-            surfaceHex: '#12131C',
-            textPrimary: '#E8FCFF',
-            textMuted: 'rgba(232, 252, 255, 0.66)',
-            accent: '#FF2A85',
-            borderHex: '#FF2A85',
-            borderAlpha: 0.45,
-            borderWidth: 1,
-            opacity: 0.92,
-            radius: 6,
-            fontFamily: 'Monospace',
-            glassEnabled: false,
-            shadow: '0 0 18px rgba(255, 42, 133, 0.16)',
-        },
-    },
-
-    'liquid-glass': {
-        id: 'liquid-glass',
-        name: 'Liquid Glass',
-        description: 'Refractive frosted glass with specular highlights and wallpaper blur.',
-        dark: {
-            surfaceHex: '#181A1F',
-            textPrimary: '#F7F9FC',
-            textMuted: 'rgba(247, 249, 252, 0.72)',
-            accent: '#8CE0B0',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.24,
-            borderWidth: 1,
-            opacity: 0.45,
-            radius: 22,
-            fontFamily: 'Sans',
-            glassEnabled: true,
-            glassMode: 'frosted',
-            shadow: '0 12px 32px rgba(0, 0, 0, 0.28)',
-        },
-        light: {
-            surfaceHex: '#FFFFFF',
-            textPrimary: '#121518',
-            textMuted: 'rgba(18, 21, 24, 0.68)',
-            accent: '#2D8A56',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.55,
-            borderWidth: 1,
-            opacity: 0.45,
-            radius: 22,
-            fontFamily: 'Sans',
-            glassEnabled: true,
-            glassMode: 'frosted',
-            shadow: '0 10px 28px rgba(0, 0, 0, 0.12)',
-        },
-    },
-
-    'anime': {
-        id: 'anime',
-        name: 'Anime',
-        description: 'Expressive twilight surface with sakura-coral accents and soft geometry.',
-        dark: {
-            surfaceHex: '#201B29',
-            textPrimary: '#FFF4F7',
-            textMuted: 'rgba(255, 244, 247, 0.68)',
-            accent: '#FF7A9E',
-            borderHex: '#FF7A9E',
-            borderAlpha: 0.30,
-            borderWidth: 1,
-            opacity: 0.90,
-            radius: 18,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 10px 26px rgba(32, 16, 40, 0.38)',
-        },
-        light: {
-            surfaceHex: '#FFF5F8',
-            textPrimary: '#2B1E28',
-            textMuted: 'rgba(43, 30, 40, 0.64)',
-            accent: '#E2557D',
-            borderHex: '#E2557D',
-            borderAlpha: 0.25,
-            borderWidth: 1,
-            opacity: 0.95,
-            radius: 18,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 8px 20px rgba(226, 85, 125, 0.14)',
-        },
-    },
-
-    'obsidian': {
-        id: 'obsidian',
-        name: 'Obsidian',
-        description: 'Ultra-minimal matte black desktop aesthetic.',
-        dark: {
-            surfaceHex: '#0A0B0D',
-            textPrimary: '#DCE0E5',
-            textMuted: 'rgba(220, 224, 229, 0.54)',
-            accent: '#9CA3AF',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.08,
-            borderWidth: 1,
-            opacity: 0.95,
-            radius: 12,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 12px 32px rgba(0, 0, 0, 0.55)',
-        },
-        light: {
-            surfaceHex: '#121316',
-            textPrimary: '#E5E7EB',
-            textMuted: 'rgba(229, 231, 235, 0.58)',
-            accent: '#D1D5DB',
-            borderHex: '#FFFFFF',
-            borderAlpha: 0.10,
-            borderWidth: 1,
-            opacity: 0.95,
-            radius: 12,
-            fontFamily: 'Sans',
-            glassEnabled: false,
-            shadow: '0 12px 32px rgba(0, 0, 0, 0.55)',
-        },
-    },
+export const GEOMETRY = {
+    cardRadius: 24,
+    tileRadius: 14,
+    iconTileRadius: 12,
+    pillRadius: 999,
+    cardPadding: 18,
+    sectionGap: 12,
+    rowHeight: 34,
 };
 
-export const THEME_LIST = Object.values(THEME_PRESETS);
+export const LIGHT_TOKENS = {
+    id: 'light',
+    name: 'Light',
+    isDark: false,
+    surface: '#FFFFFF',
+    surfaceInset: '#F4F5F6',
+    hairline: 'rgba(10,12,16,0.08)',
+    text: '#0B0C0E',
+    textSecondary: '#6B7078',
+    textMuted: '#C3C6CC',
+    accent: '#6B4EFF',
+    onAccent: '#FFFFFF',
+    accentSoft: 'rgba(107,78,255,0.12)',
+    inverseSurface: '#0B0B0C',
+    inverseText: '#FFFFFF',
+    inverseSecondary: 'rgba(255,255,255,0.55)',
+    inverseMuted: 'rgba(255,255,255,0.38)',
+    hot: '#FF4A1C',
+    positive: '#12B76A',
+    negative: '#F04438',
+    warning: '#F5A524',
+    shadow: '0 1px 2px rgba(16,24,40,0.04), 0 8px 24px rgba(16,24,40,0.06)',
+    topHighlight: 'none',
+};
 
-export function getThemePreset(themeId) {
-    return THEME_PRESETS[themeId] || THEME_PRESETS['nexus-original'];
+export const DARK_TOKENS = {
+    id: 'dark',
+    name: 'Dark',
+    isDark: true,
+    surface: '#17181B',
+    surfaceInset: '#202125',
+    hairline: 'rgba(255,255,255,0.07)',
+    text: '#F5F5F6',
+    textSecondary: '#9A9EA7',
+    textMuted: '#4B4E56',
+    accent: '#7B5CFF',
+    onAccent: '#FFFFFF',
+    accentSoft: 'rgba(123,92,255,0.18)',
+    inverseSurface: '#F5F5F6',
+    inverseText: '#0B0C0E',
+    inverseSecondary: '#6B7078',
+    inverseMuted: '#9A9EA7',
+    hot: '#FF5A2C',
+    positive: '#2BD48A',
+    negative: '#FF6B5E',
+    warning: '#FFB84D',
+    shadow: '0 12px 32px rgba(0,0,0,0.45)',
+    topHighlight: 'rgba(255,255,255,0.04)',
+};
+
+export const THEMES = {
+    light: LIGHT_TOKENS,
+    dark: DARK_TOKENS,
+};
+
+export function getThemeTokens(isDark = true) {
+    return isDark ? DARK_TOKENS : LIGHT_TOKENS;
+}
+
+export function resolveAccentSwatch(accentIdOrHex) {
+    const raw = String(accentIdOrHex || 'violet').trim();
+    const byId = ACCENT_SWATCHES.find(s => s.id === raw.toLowerCase());
+    if (byId) return byId;
+    const byHex = ACCENT_SWATCHES.find(
+        s => s.light.toLowerCase() === raw.toLowerCase() || s.dark.toLowerCase() === raw.toLowerCase()
+    );
+    return byHex || ACCENT_SWATCHES[0];
 }

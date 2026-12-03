@@ -14,6 +14,7 @@ import { MonitorManager } from '../managers/monitor-manager.js';
 import { ShortcutManager } from '../managers/shortcut-manager.js';
 import { registerAllWidgets } from '../widgets/index.js';
 import { setDebugLogging, logInfo } from '../utils/logger.js';
+import { setIconsBaseDir } from '../utils/icons.js';
 
 /**
  * Top-level Nexus Widgets runtime application inside GNOME Shell.
@@ -26,23 +27,33 @@ export class NexusApplication {
     }
 
     start() {
+        setIconsBaseDir(this._extension.path);
         this.eventBus = new EventBus();
         this.settingsManager = new SettingsManager(this._extension.getSettings());
         setDebugLogging(this.settingsManager.getBoolean('debug-logging'));
 
+        this.monitorManager = new MonitorManager();
+        this.layoutEngine = new LayoutEngine();
+
+        const primaryWorkArea = this.monitorManager.getWorkArea('primary');
+        const primaryGrid = this.layoutEngine.getGridDimensions(primaryWorkArea);
+        logInfo(
+            'NexusApplication',
+            `Adaptive grid (${primaryWorkArea.width}x${primaryWorkArea.height}): ${primaryGrid.cols} cols x ${primaryGrid.rows} rows, cell ${primaryGrid.cell}px, gap ${primaryGrid.gap}px, margin ${primaryGrid.margin}px`
+        );
+
         this.persistenceManager = new PersistenceManager();
-        this.persistenceManager.load();
+        const loadedDoc = this.persistenceManager.load({
+            currentAppearanceMode: this.settingsManager.getString('appearance-mode'),
+            workArea: primaryWorkArea,
+        });
+        if (loadedDoc.migratedAppearanceMode &&
+            loadedDoc.migratedAppearanceMode !== this.settingsManager.getString('appearance-mode')) {
+            this.settingsManager.setString('appearance-mode', loadedDoc.migratedAppearanceMode);
+        }
 
         this.registry = new WidgetRegistry();
         registerAllWidgets(this.registry);
-
-        this.monitorManager = new MonitorManager();
-        this.layoutEngine = new LayoutEngine({
-            cellWidth: this.settingsManager.getInt('grid-cell-width'),
-            cellHeight: this.settingsManager.getInt('grid-cell-height'),
-            spacing: this.settingsManager.getInt('grid-spacing'),
-            margin: this.settingsManager.getInt('grid-margin'),
-        });
 
         this.themeManager = new ThemeManager(this.settingsManager);
         this.desktopController = new DesktopController(
@@ -92,8 +103,8 @@ export class NexusApplication {
             onAddWidget: (widgetType) => {
                 this.widgetEngine.addWidget(widgetType);
             },
-            onCycleTheme: () => {
-                this.themeManager.cycleTheme();
+            onToggleTheme: () => {
+                this.themeManager.toggleLightDark();
             },
             onOpenPreferences: () => {
                 this._extension.openPreferences();
@@ -145,19 +156,11 @@ export class NexusApplication {
         );
 
         const relayout = () => {
-            this.layoutEngine.updateConfig({
-                cellWidth: this.settingsManager.getInt('grid-cell-width'),
-                cellHeight: this.settingsManager.getInt('grid-cell-height'),
-                spacing: this.settingsManager.getInt('grid-spacing'),
-                margin: this.settingsManager.getInt('grid-margin'),
-            });
             this.desktopController.refreshGridOverlay();
             this.widgetEngine.relayoutAll();
         };
 
-        for (const key of ['grid-cell-width', 'grid-cell-height', 'grid-spacing', 'grid-margin', 'snap-to-grid']) {
-            this._unwatchers.push(this.settingsManager.watch(key, relayout));
-        }
+        this._unwatchers.push(this.settingsManager.watch('snap-to-grid', relayout));
     }
 
     _watchLayoutFile() {

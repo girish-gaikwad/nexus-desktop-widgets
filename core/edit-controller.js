@@ -2,9 +2,10 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import { boxLayoutProps } from '../utils/compatibility.js';
 import { ResourceTracker, isActorDestroyed } from '../utils/cleanup.js';
+import { loadIcon, setIconSource } from '../widgets/ui/components.js';
 
 /**
- * Manages Edit Mode overlays on each widget: selection outline,
+ * Manages Edit Mode overlays on each widget: accent outline,
  * contextual action bar (Settings, Lock, Remove), and edit-mode styling.
  */
 export class EditController {
@@ -31,24 +32,22 @@ export class EditController {
             visible: false,
         }));
 
-        const settingsBtn = this._makeBtn('emblem-system-symbolic', 'Widget Settings', () => {
+        const settingsBtn = this._makeBtn('settings', 'Widget Settings', () => {
             if (this._onOpenSettings) this._onOpenSettings(this._widget.id);
         });
 
-        this._lockIcon = new St.Icon({
-            icon_name: this._widget.record.locked ? 'changes-prevent-symbolic' : 'changes-allow-symbolic',
-            icon_size: 13,
-        });
+        this._lockIcon = loadIcon(this._widget.record.locked ? 'lock' : 'unlock', 13);
         const lockBtn = new St.Button({
             style_class: 'nexus-edit-action-btn',
             can_focus: true,
+            accessible_name: 'Toggle Widget Lock',
             child: this._lockIcon,
         });
         this._tracker.connectSignal(lockBtn, 'clicked', () => {
             if (this._onToggleLock) this._onToggleLock(this._widget.id);
         });
 
-        const removeBtn = this._makeBtn('window-close-symbolic', 'Remove Widget', () => {
+        const removeBtn = this._makeBtn('close', 'Remove Widget', () => {
             if (this._onRemove) this._onRemove(this._widget.id);
         }, 'nexus-edit-action-btn-danger');
 
@@ -59,11 +58,12 @@ export class EditController {
         this._widget.overlayLayer.add_child(this._actionBar);
     }
 
-    _makeBtn(iconName, _tooltip, onClick, extraClass = '') {
+    _makeBtn(iconName, accessibleName, onClick, extraClass = '') {
         const btn = new St.Button({
             style_class: `nexus-edit-action-btn ${extraClass}`.trim(),
             can_focus: true,
-            child: new St.Icon({ icon_name: iconName, icon_size: 13 }),
+            accessible_name: accessibleName,
+            child: loadIcon(iconName, 13),
         });
         this._tracker.connectSignal(btn, 'clicked', onClick);
         return btn;
@@ -83,9 +83,7 @@ export class EditController {
 
     syncLockState() {
         if (this._lockIcon && !isActorDestroyed(this._lockIcon)) {
-            this._lockIcon.icon_name = this._widget.record.locked
-                ? 'changes-prevent-symbolic'
-                : 'changes-allow-symbolic';
+            setIconSource(this._lockIcon, this._widget.record.locked ? 'lock' : 'unlock');
         }
     }
 

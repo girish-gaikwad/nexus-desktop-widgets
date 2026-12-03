@@ -1,53 +1,73 @@
 # Nexus Widgets
 
-A modular, native GNOME Shell desktop widget ecosystem built with GJS, St/Clutter, and GTK4/Libadwaita.
+A native GNOME Shell desktop widget ecosystem built with GJS, St/Clutter, Cairo, and a GTK4/Libadwaita Widget Manager.
 
-## Features
+**Recommended GitHub repository name:** `nexus-desktop-widgets`
 
-- **15 Functional Native Widgets**:
-  - **Time & Productivity**: Clock (Digital & Analog), Calendar, Pomodoro, Todo
-  - **System & Hardware**: System HUD, NVIDIA Monitor (`nvidia-smi`), Terminal Monitor
-  - **Media & Environment**: Music Player (MPRIS2 + Local Folder GStreamer playback), Weather (Open-Meteo), Ambient Scene (Cairo Lava/Particles/Waves)
-  - **Personal Workspace**: Quick Notes, App Launcher, Folder Launcher, GitHub Activity, Clipboard (opt-in privacy)
-- **Responsive Desktop Grid**: Configurable cell size, spacing, margin, grid snapping, collision detection, and Edit/Lock modes.
-- **Nexus Control Pill**: Minimal floating controller for toggling Edit Mode, locking layout, adding widgets, switching themes, and opening Preferences.
-- **8 Switchable Visual Themes**:
-  - *Nexus Original* (dark graphite + pista green accents)
-  - *Grid Desktop* (crisp structured cards)
-  - *Desktop Widgets Glass* (clear/regular/frosted glass + tint)
-  - *Paper*, *Cyberpunk*, *Liquid Glass*, *Anime*, *Obsidian*
-  - System, Light, Dark, and Automatic time-based appearance + per-widget overrides.
-- **Native GTK4/Libadwaita Manager**: Overview, Widget Library, Desktop Layout, Appearance with live preview, Preferences, and About.
+---
 
-## Requirements
+## Download Latest Extension
 
-- GNOME Shell 45, 46, 47, or 48 (tested on GNOME Shell 46 Wayland / Pop!_OS)
-- `glib-compile-schemas`
-- Optional: `nvidia-smi` for NVIDIA GPU monitoring, GStreamer (`gi://Gst`) for local music playback
-
-## Installation
+- **Latest Release (ZIP / Tarball):** [Download from GitHub Releases](https://github.com/girish/nexus-desktop-widgets/releases/latest)
+- **From Source:**
 
 ```bash
+git clone https://github.com/girish/nexus-desktop-widgets.git
+cd nexus-desktop-widgets
 ./install.sh
-```
-
-Then enable the extension:
-
-```bash
 gnome-extensions enable nexus-desktop-widgets@girish.dev
 ```
 
-## Uninstallation
+> On Wayland, log out and log back in after installing so GNOME Shell discovers and loads the extension.
+> Installing the **Inter** font (`fonts-inter` / `inter-font`) gives the intended numeral and label typography.
+
+To uninstall:
 
 ```bash
 ./uninstall.sh
 ```
 
-## Running Unit Tests
+---
+
+## Overview & Features
+
+- **Light & Dark Bento Design System:** Clean Light and Dark themes following your system color scheme (or forced Light/Dark), 6 curated accent swatches (Violet, Blue, Teal, Green, Orange, Pink), and per-widget **Card Styles** (`Default`, `Accent`, `Inverse`).
+- **Adaptive Desktop Grid:** Automatically computes square grid cells (`140px` target, `16px` gap, responsive outer margin — `12×6` on `1920×1080`) with snapping, collision detection, Edit Mode (`Super+Shift+W`), and Layout Lock.
+- **15 Native Widgets:**
+  - **Time & Productivity:** Clock (`minimal`, `editorial`, `analog`, `technical`), Calendar, Pomodoro, Todo
+  - **System & Hardware:** System HUD, NVIDIA Monitor (`nvidia-smi`), Terminal Monitor
+  - **Media & Environment:** Music Player (MPRIS2 + local GStreamer playback), Weather (Open-Meteo), Ambient Scene (Cairo)
+  - **Personal Workspace:** Quick Notes, App Launcher, Folder Launcher, GitHub Activity, Clipboard (opt-in privacy)
+- **GTK4 / Libadwaita Widget Manager:** Overview, searchable & filterable Widget Library, Desktop Layout & per-widget configuration (`Card Style`, quick size classes, lock, settings), Appearance, Preferences, and About.
+- **Custom SVG Iconography:** 55 stroke-expanded symbolic SVG icons + 8 multi-tone weather SVGs (`icons/`).
+
+---
+
+## Requirements
+
+- GNOME Shell **45, 46, 47, or 48**
+- `glib-compile-schemas`
+- Optional: `nvidia-smi` for NVIDIA GPU monitoring, GStreamer (`gi://Gst`) for local music playback
+
+---
+
+## Contributing
+
+Contributions, bug reports, and widget ideas are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines.
 
 ```bash
+# 1. Compile GSettings schemas after modifying schemas/*.xml
+glib-compile-schemas schemas/
+
+# 2. Run the automated GJS unit test suite
 gjs -m tests/run-tests.js
+
+# 3. Install locally and test in a nested Wayland session
+./install.sh
+dbus-run-session -- gnome-shell --nested --wayland
 ```
+
+---
 
 ## License
 

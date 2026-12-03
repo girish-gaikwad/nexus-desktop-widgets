@@ -78,9 +78,16 @@ export class WidgetEngine {
 
         const workArea = this._services.monitorManager.getWorkArea(monitor);
         const existingRecords = this._services.persistenceManager.getInstances();
-        const spot = this._services.layoutEngine.findEmptySpot(
+        const defaultSpan = this._services.layoutEngine.clampSpanToValid(
             def.defaultSpan.colSpan,
             def.defaultSpan.rowSpan,
+            def,
+            workArea,
+            def.defaultSettings
+        );
+        const spot = this._services.layoutEngine.findEmptySpot(
+            defaultSpan.colSpan,
+            defaultSpan.rowSpan,
             existingRecords,
             workArea
         );
@@ -103,7 +110,6 @@ export class WidgetEngine {
             height: pxRect.height,
             visible: true,
             locked: false,
-            themeOverride: def.defaultTheme ? { ...def.defaultTheme } : null,
             settings: { ...def.defaultSettings },
         });
 

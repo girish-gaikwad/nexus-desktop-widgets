@@ -3,6 +3,7 @@ import Meta from 'gi://Meta';
 import St from 'gi://St';
 import Cairo from 'gi://cairo';
 import { ResourceTracker, isActorDestroyed, watchActorLifecycle } from '../utils/cleanup.js';
+import { GEOMETRY, hexToRgba, parseHexColor, resolveAccentSwatch } from '../themes/tokens.js';
 import { logDebug } from '../utils/logger.js';
 
 /**
@@ -106,8 +107,8 @@ export class DesktopController {
 
         const workArea = this._monitorManager.getWorkArea('primary');
         const grid = this._layoutEngine.getGridDimensions(workArea);
-        const cw = this._layoutEngine.cellWidth;
-        const ch = this._layoutEngine.cellHeight;
+        const cw = grid.cell;
+        const ch = grid.cell;
 
         const canvas = new St.DrawingArea({
             name: 'nexus-grid-overlay',
@@ -125,20 +126,42 @@ export class DesktopController {
             const ctx = area.get_context();
             if (!ctx) return;
 
-            ctx.setOperator(Cairo.Operator.CLEAR);
-            ctx.paint();
-            ctx.setOperator(Cairo.Operator.OVER);
+            try {
+                const swatch = resolveAccentSwatch(this._settingsManager.getString('accent-color'));
+                const [ar, ag, ab] = parseHexColor(swatch.dark);
 
-            ctx.setSourceRGBA(1, 1, 1, 0.07);
-            ctx.setLineWidth(1);
+                ctx.setOperator(Cairo.Operator.CLEAR);
+                ctx.paint();
+                ctx.setOperator(Cairo.Operator.OVER);
 
-            for (let r = 0; r < grid.rows; r++) {
-                for (let c = 0; c < grid.cols; c++) {
-                    const cx = Math.round(c * grid.stepX) + 0.5;
-                    const cy = Math.round(r * grid.stepY) + 0.5;
-                    this._drawRoundedRect(ctx, cx, cy, cw - 1, ch - 1, 10);
-                    ctx.stroke();
+                // Refined cell boundary hints (very subtle corners) + dot intersections
+                ctx.setSourceRGBA(1, 1, 1, 0.06);
+                ctx.setLineWidth(1);
+
+                for (let r = 0; r < grid.rows; r++) {
+                    for (let c = 0; c < grid.cols; c++) {
+                        const cx = Math.round(c * grid.stepX) + 0.5;
+                        const cy = Math.round(r * grid.stepY) + 0.5;
+                        this._drawRoundedRect(ctx, cx, cy, cw - 1, ch - 1, 14);
+                        ctx.stroke();
+                    }
                 }
+
+                ctx.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.34);
+                for (let r = 0; r <= grid.rows; r++) {
+                    const y = r === grid.rows
+                        ? grid.totalGridH - 2
+                        : Math.max(2, Math.round(r * grid.stepY - grid.gap / 2));
+                    for (let c = 0; c <= grid.cols; c++) {
+                        const x = c === grid.cols
+                            ? grid.totalGridW - 2
+                            : Math.max(2, Math.round(c * grid.stepX - grid.gap / 2));
+                        ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            } finally {
+                if (typeof ctx.$dispose === 'function') ctx.$dispose();
             }
         });
 
@@ -169,12 +192,14 @@ export class DesktopController {
             this.layer.insert_child_below(this._dropPlaceholder, this.widgetContainer);
         }
 
-        const accent = this._settingsManager.getString('accent-color') || '#82B88A';
+        const swatch = resolveAccentSwatch(this._settingsManager.getString('accent-color'));
+        const accent = swatch.dark;
+        const radius = GEOMETRY.cardRadius;
         this._dropPlaceholder.set_position(rect.x, rect.y);
         this._dropPlaceholder.set_size(rect.width, rect.height);
         this._dropPlaceholder.set_style(isValid
-            ? `background-color: rgba(130, 184, 138, 0.22); border: 2px dashed ${accent}; border-radius: 14px;`
-            : `background-color: rgba(224, 27, 36, 0.22); border: 2px dashed #e01b24; border-radius: 14px;`
+            ? `background-color: ${hexToRgba(accent, 0.16)}; border: 1.5px solid ${hexToRgba(accent, 0.78)}; border-radius: ${radius}px; box-shadow: 0 0 22px ${hexToRgba(accent, 0.24)};`
+            : `background-color: rgba(242, 107, 107, 0.16); border: 1.5px solid rgba(242, 107, 107, 0.80); border-radius: ${radius}px; box-shadow: 0 0 22px rgba(242, 107, 107, 0.24);`
         );
         this._dropPlaceholder.show();
     }

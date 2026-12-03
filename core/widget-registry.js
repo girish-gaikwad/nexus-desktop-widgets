@@ -1,13 +1,17 @@
+import { WIDGET_CATALOG } from '../widgets/catalog.js';
+
 /**
  * Central widget registry. Pure data + factory registration so both
  * the GNOME Shell extension and GTK4 Preferences can inspect widget metadata.
  */
 export const WIDGET_CATEGORIES = [
-    { id: 'time', name: 'Time & Productivity', icon: 'preferences-system-time-symbolic' },
-    { id: 'system', name: 'System & Hardware', icon: 'utilities-system-monitor-symbolic' },
-    { id: 'media', name: 'Media & Environment', icon: 'applications-multimedia-symbolic' },
-    { id: 'workspace', name: 'Personal Workspace', icon: 'folder-symbolic' },
+    { id: 'time', name: 'Time & Productivity', icon: 'clock' },
+    { id: 'system', name: 'System & Hardware', icon: 'cpu' },
+    { id: 'media', name: 'Media & Environment', icon: 'music-note' },
+    { id: 'workspace', name: 'Personal Workspace', icon: 'folder' },
 ];
+
+const CATALOG_MAP = new Map(WIDGET_CATALOG.map(entry => [entry.id, entry]));
 
 export class WidgetRegistry {
     constructor() {
@@ -18,21 +22,29 @@ export class WidgetRegistry {
         if (!def || !def.id) {
             throw new Error('Widget definition must include a unique "id"');
         }
+        const meta = CATALOG_MAP.get(def.id);
         const normalized = {
             id: def.id,
-            name: def.name || def.id,
-            description: def.description || '',
-            category: def.category || 'workspace',
-            icon: def.icon || 'view-grid-symbolic',
-            defaultSpan: def.defaultSpan || { colSpan: 2, rowSpan: 2 },
-            minSpan: def.minSpan || { colSpan: 1, rowSpan: 1 },
-            maxSpan: def.maxSpan || { colSpan: 6, rowSpan: 6 },
+            name: meta?.name || def.name || def.id,
+            description: meta?.description || def.description || '',
+            category: meta?.category || def.category || 'workspace',
+            icon: meta?.icon || def.icon || 'grid',
+            defaultSpan: meta?.defaultSpan || def.defaultSpan || { colSpan: 2, rowSpan: 2 },
+            minSpan: meta?.minSpan || def.minSpan || { colSpan: 2, rowSpan: 2 },
+            maxSpan: meta?.maxSpan || def.maxSpan || { colSpan: 6, rowSpan: 4 },
+            layouts: meta?.layouts || def.layouts || ['compact', 'wide', 'tall', 'large'],
+            aspect: meta?.aspect || def.aspect || null,
             supportedSizes: def.supportedSizes || ['compact', 'standard', 'expanded'],
-            defaultTheme: def.defaultTheme || null,
             dependencies: def.dependencies || [],
             permissions: def.permissions || [],
-            configSchema: def.configSchema || {},
-            defaultSettings: def.defaultSettings || {},
+            configSchema: {
+                ...(meta?.configSchema || {}),
+                ...(def.configSchema || {}),
+            },
+            defaultSettings: {
+                ...(meta?.defaultSettings || {}),
+                ...(def.defaultSettings || {}),
+            },
             create: def.create || null,
         };
         this._definitions.set(normalized.id, normalized);

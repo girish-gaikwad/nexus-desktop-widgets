@@ -2,6 +2,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import { loadIcon } from '../widgets/ui/components.js';
 
 /**
  * Subtle GNOME top-bar indicator for one-click access to Nexus Widgets
@@ -14,10 +15,9 @@ export class NexusPanelIndicator {
         this._onOpenPreferences = onOpenPreferences;
 
         this._indicator = new PanelMenu.Button(0.0, 'Nexus Widgets', false);
-        this._indicator.add_child(new St.Icon({
-            icon_name: 'view-grid-symbolic',
-            style_class: 'system-status-icon',
-        }));
+        const icon = loadIcon('grid', 16);
+        icon.add_style_class_name('system-status-icon');
+        this._indicator.add_child(icon);
 
         this._editItem = new PopupMenu.PopupSwitchMenuItem(
             'Edit Mode',
@@ -48,8 +48,8 @@ export class NexusPanelIndicator {
 
         this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        const themeItem = new PopupMenu.PopupMenuItem('Switch Theme');
-        themeItem.connect('activate', () => this._themeManager.cycleTheme());
+        const themeItem = new PopupMenu.PopupMenuItem('Toggle Light / Dark');
+        themeItem.connect('activate', () => this._themeManager.toggleLightDark());
         this._indicator.menu.addMenuItem(themeItem);
 
         const prefsItem = new PopupMenu.PopupMenuItem('Widget Manager & Preferences');

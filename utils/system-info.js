@@ -120,6 +120,7 @@ export function readUptimeFormatted() {
 }
 
 export function formatSpeed(kbps) {
-    if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
-    return `${kbps} KB/s`;
+    const val = Number.isFinite(Number(kbps)) ? Math.max(0, Number(kbps)) : 0;
+    if (val >= 1024) return `${(val / 1024).toFixed(1)} MB/s`;
+    return `${Math.round(val)} KB/s`;
 }

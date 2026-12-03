@@ -2,7 +2,7 @@ import Clutter from 'gi://Clutter';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createEmptyState, createHeader, setEllipsize } from '../common.js';
+import { EmptyState, ToggleDot, WidgetHeader, setEllipsize } from '../ui/components.js';
 
 const DEFAULT_APPS = [
     'org.gnome.Terminal.desktop',
@@ -15,9 +15,9 @@ const DEFAULT_APPS = [
 export const appLauncherDefinition = {
     id: 'app-launcher',
     name: 'App Launcher',
-    description: 'Adaptive application dock for pinned desktop apps.',
+    description: 'Tactile desktop app grid with hover glow and adaptive tile density.',
     category: 'workspace',
-    icon: 'view-app-grid-symbolic',
+    icon: 'app',
     defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 1 },
     maxSpan: { colSpan: 6, rowSpan: 4 },
@@ -38,7 +38,7 @@ export const appLauncherDefinition = {
             ctx.contentBox.destroy_all_children();
 
             if (sizeMode !== 'compact') {
-                const { row } = createHeader('view-app-grid-symbolic', 'APPS', tokens);
+                const { row } = WidgetHeader('app', 'APPS', tokens, { compact: true });
                 ctx.contentBox.add_child(row);
             }
 
@@ -52,10 +52,11 @@ export const appLauncherDefinition = {
                 x_expand: true,
                 y_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 8px; margin-top: 4px;',
+                style: `spacing: ${tokens.spacing.md}px; margin-top: 6px;`,
             }));
 
             const maxItems = sizeMode === 'compact' ? 3 : sizeMode === 'expanded' ? 6 : 4;
+            const ctrlRadius = tokens.radii?.control ?? 10;
             let count = 0;
 
             for (const appId of appIds) {
@@ -64,11 +65,12 @@ export const appLauncherDefinition = {
                 if (!app) continue;
                 count += 1;
 
+                const isRunning = app.get_state() === Shell.AppState.RUNNING;
                 const box = new St.BoxLayout(boxLayoutProps({
                     vertical: !isTall,
                     x_align: Clutter.ActorAlign.CENTER,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: isTall ? 'spacing: 10px;' : 'spacing: 5px;',
+                    style: isTall ? `spacing: ${tokens.spacing.md}px;` : `spacing: ${tokens.spacing.xs}px;`,
                 }));
                 const iconSize = sizeMode === 'compact' ? 28 : sizeMode === 'expanded' ? 40 : 34;
                 box.add_child(app.create_icon_texture(iconSize));
@@ -76,13 +78,17 @@ export const appLauncherDefinition = {
                 if (settings.showLabels && sizeMode !== 'compact') {
                     box.add_child(setEllipsize(new St.Label({
                         text: app.get_name(),
-                        style: `font-size: 11px; font-weight: 500; color: ${tokens.textSecondary}; max-width: ${isTall ? 140 : 68}px;`,
+                        style: `font-size: 11px; font-weight: 600; color: ${tokens.textSecondary}; max-width: ${isTall ? 150 : 68}px;`,
                     })));
+                }
+
+                if (!isTall) {
+                    box.add_child(ToggleDot(isRunning, tokens, { size: 4, pulse: isRunning }));
                 }
 
                 const btn = new St.Button({
                     style_class: 'nexus-w-tile-btn',
-                    style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 12px; padding: 8px;`,
+                    style: `background-color: ${tokens.surfaceRaised}; border: 1px solid ${isRunning ? tokens.accentBorder : tokens.borderSubtle}; border-radius: ${ctrlRadius}px; padding: 8px;`,
                     can_focus: true,
                     x_expand: true,
                     child: box,
@@ -92,7 +98,7 @@ export const appLauncherDefinition = {
             }
 
             if (count === 0) {
-                ctx.contentBox.add_child(createEmptyState('view-app-grid-symbolic', 'No Apps', 'Pin apps in Preferences', tokens));
+                ctx.contentBox.add_child(EmptyState('app', 'No Pinned Apps', 'Configure apps in Preferences', tokens));
                 return;
             }
 

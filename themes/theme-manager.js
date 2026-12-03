@@ -1,9 +1,8 @@
-import { getThemePreset, THEME_LIST } from './presets/index.js';
 import { resolveEffectiveDarkMode, resolveThemeTokens } from './tokens.js';
 
 /**
- * Coordinates global theme selection, system appearance tracking,
- * per-widget overrides, and live theme updates across all mounted widgets.
+ * Coordinates global Light/Dark appearance, curated accent swatch selection,
+ * and per-widget cardStyle resolution across all mounted widgets.
  */
 export class ThemeManager {
     constructor(settingsManager) {
@@ -17,24 +16,10 @@ export class ThemeManager {
             }
         };
 
-        for (const key of [
-            'active-theme',
-            'appearance-mode',
-            'glass-mode',
-            'tint-enabled',
-            'tint-color',
-            'global-opacity',
-            'global-radius',
-            'accent-color',
-            'font-family',
-        ]) {
+        for (const key of ['appearance-mode', 'accent-color']) {
             this._unwatchers.push(this._settingsManager.watch(key, notify));
         }
         this._unwatchers.push(this._settingsManager.watchInterface('color-scheme', notify));
-    }
-
-    getPresets() {
-        return THEME_LIST;
     }
 
     isSystemDark() {
@@ -48,38 +33,29 @@ export class ThemeManager {
         }
     }
 
-    resolveForInstance(instanceRecord = null) {
-        const themeId = instanceRecord?.themeOverride?.themeId
-            || this._settingsManager.getString('active-theme');
-        const preset = getThemePreset(themeId);
+    isEffectiveDark() {
         const appearanceMode = this._settingsManager.getString('appearance-mode');
-        const isDark = resolveEffectiveDarkMode(appearanceMode, this.isSystemDark());
+        return resolveEffectiveDarkMode(appearanceMode, this.isSystemDark());
+    }
+
+    resolveForInstance(instanceRecord = null, { scale = 1.0, sizeMode = 'standard' } = {}) {
+        const isDark = this.isEffectiveDark();
+        const accentId = this._settingsManager.getString('accent-color') || 'violet';
+        const cardStyle = instanceRecord?.settings?.cardStyle || 'default';
 
         return resolveThemeTokens({
-            preset,
-            widgetType: instanceRecord?.widgetType || null,
             isDark,
-            globalTokens: {
-                opacity: this._settingsManager.getDouble('global-opacity'),
-                radius: this._settingsManager.getInt('global-radius'),
-                accentColor: this._settingsManager.getString('accent-color'),
-                useCustomAccent: false,
-                fontFamily: this._settingsManager.getString('font-family'),
-            },
-            instanceOverride: instanceRecord?.themeOverride || null,
-            tintEnabled: this._settingsManager.getBoolean('tint-enabled'),
-            tintColor: this._settingsManager.getString('tint-color'),
-            glassMode: this._settingsManager.getString('glass-mode'),
+            accentId,
+            cardStyle,
+            scale,
+            sizeMode,
         });
     }
 
-    cycleTheme() {
-        const current = this._settingsManager.getString('active-theme');
-        const ids = THEME_LIST.map(t => t.id);
-        const idx = ids.indexOf(current);
-        const next = ids[(idx + 1) % ids.length];
-        this._settingsManager.setString('active-theme', next);
-        return next;
+    toggleLightDark() {
+        const nextMode = this.isEffectiveDark() ? 'light' : 'dark';
+        this._settingsManager.setString('appearance-mode', nextMode);
+        return nextMode;
     }
 
     onChanged(cb) {

@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import { ResourceTracker, isActorDestroyed } from '../utils/cleanup.js';
+import { loadIcon } from '../widgets/ui/components.js';
 
 /**
  * Provides corner and edge resize handles in Edit Mode with grid-span snapping
@@ -32,14 +33,14 @@ export class ResizeController {
 
     _buildHandles() {
         const defs = [
-            { mode: 'se', xAlign: Clutter.ActorAlign.END, yAlign: Clutter.ActorAlign.END, icon: 'view-fullscreen-symbolic' },
-            { mode: 'e', xAlign: Clutter.ActorAlign.END, yAlign: Clutter.ActorAlign.CENTER, icon: null },
-            { mode: 's', xAlign: Clutter.ActorAlign.CENTER, yAlign: Clutter.ActorAlign.END, icon: null },
+            { mode: 'se', xAlign: Clutter.ActorAlign.END, yAlign: Clutter.ActorAlign.END, icon: 'resize', cls: 'nexus-resize-handle' },
+            { mode: 'e', xAlign: Clutter.ActorAlign.END, yAlign: Clutter.ActorAlign.CENTER, icon: null, cls: 'nexus-resize-edge-v' },
+            { mode: 's', xAlign: Clutter.ActorAlign.CENTER, yAlign: Clutter.ActorAlign.END, icon: null, cls: 'nexus-resize-edge' },
         ];
 
         for (const def of defs) {
             const handle = new St.Button({
-                style_class: def.icon ? 'nexus-resize-handle' : 'nexus-resize-edge',
+                style_class: def.cls,
                 reactive: true,
                 can_focus: false,
                 x_expand: true,
@@ -49,7 +50,7 @@ export class ResizeController {
                 visible: false,
             });
             if (def.icon) {
-                handle.set_child(new St.Icon({ icon_name: def.icon, icon_size: 12 }));
+                handle.set_child(loadIcon(def.icon, 12));
             }
 
             this._tracker.connectSignal(handle, 'button-press-event', (_h, event) => {
@@ -92,13 +93,13 @@ export class ResizeController {
             const rawH = this._mode.includes('s') ? this._startRect.height + dy : this._startRect.height;
 
             const workArea = this._monitorManager.getWorkArea(this._widget.record.monitor);
-            const { minSpan, maxSpan } = this._widget.definition;
+            const grid = this._layoutEngine.getGridDimensions(workArea);
             const snapToGrid = this._settingsManager.getBoolean('snap-to-grid');
             const checkCollision = this._settingsManager.getBoolean('collision-detection');
 
             if (snapToGrid) {
                 const { colSpan, rowSpan } = this._layoutEngine.pixelsToSpan(
-                    rawW, rawH, minSpan, maxSpan, workArea
+                    rawW, rawH, this._widget.definition, null, workArea, this._widget.record.settings
                 );
                 const snapped = this._layoutEngine.cellRectToPixels(
                     this._widget.record.col,
@@ -114,8 +115,11 @@ export class ResizeController {
                 );
                 this._candidateRect = snapped;
                 this._candidateValid = !collides;
-                const nextW = Math.max(this._layoutEngine.cellWidth, Math.round(rawW));
-                const nextH = Math.max(this._layoutEngine.cellHeight, Math.round(rawH));
+                const minSpan = this._layoutEngine.clampSpanToValid(1, 1, this._widget.definition, workArea, this._widget.record.settings);
+                const minW = minSpan.colSpan * grid.cell + (minSpan.colSpan - 1) * grid.gap;
+                const minH = minSpan.rowSpan * grid.cell + (minSpan.rowSpan - 1) * grid.gap;
+                const nextW = Math.max(minW, Math.round(rawW));
+                const nextH = Math.max(minH, Math.round(rawH));
                 this._widget.actor.set_size(nextW, nextH);
                 this._widget.handleLiveResize(nextW, nextH);
                 this._desktopController.showDropPlaceholder(snapped, !collides);

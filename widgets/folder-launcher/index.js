@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createHeader, createMonoMeta, setEllipsize } from '../common.js';
+import { IconChip, WidgetHeader, setEllipsize } from '../ui/components.js';
 
 function defaultFolders() {
     const home = GLib.get_home_dir();
@@ -18,9 +18,9 @@ function defaultFolders() {
 export const folderLauncherDefinition = {
     id: 'folder-launcher',
     name: 'Folder Launcher',
-    description: 'Quick-access directory tiles opened in your preferred file manager.',
+    description: 'Quick-access directory tiles opened in your default file manager.',
     category: 'workspace',
-    icon: 'folder-symbolic',
+    icon: 'folder',
     defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 1 },
     maxSpan: { colSpan: 5, rowSpan: 4 },
@@ -52,7 +52,7 @@ export const folderLauncherDefinition = {
             ctx.contentBox.destroy_all_children();
 
             if (sizeMode !== 'compact') {
-                const { row } = createHeader('folder-symbolic', 'FOLDERS', tokens);
+                const { row } = WidgetHeader('folder', 'FOLDERS', tokens, { compact: true });
                 ctx.contentBox.add_child(row);
             }
 
@@ -65,36 +65,46 @@ export const folderLauncherDefinition = {
                 x_expand: true,
                 y_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 6px; margin-top: 6px;',
+                style: `spacing: ${tokens.spacing.sm}px; margin-top: 6px;`,
             }));
 
             const maxItems = sizeMode === 'compact' ? 3 : 4;
+            const ctrlRadius = tokens.radii?.control ?? 10;
+
             for (const f of folders.slice(0, maxItems)) {
                 const item = new St.BoxLayout(boxLayoutProps({
                     vertical: Boolean(isWide),
                     x_align: isWide ? Clutter.ActorAlign.CENTER : Clutter.ActorAlign.START,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: 'spacing: 6px;',
+                    style: `spacing: ${tokens.spacing.md}px;`,
                 }));
-                item.add_child(new St.Icon({
-                    icon_name: 'folder-symbolic',
-                    icon_size: isWide ? 24 : 16,
-                    style: `color: ${tokens.accent};`,
+                item.add_child(IconChip('folder', tokens, {
+                    size: isWide ? 32 : 24,
+                    iconSize: isWide ? 16 : 13,
                 }));
+
                 if (settings.showLabels) {
-                    item.add_child(setEllipsize(new St.Label({
-                        text: f.label || GLib.path_get_basename(f.path),
+                    const textCol = new St.BoxLayout(boxLayoutProps({
+                        vertical: true,
                         x_expand: !isWide,
-                        style: `font-size: 11px; font-weight: 600; color: ${tokens.textPrimary};`,
+                        style: 'spacing: 1px;',
+                    }));
+                    textCol.add_child(setEllipsize(new St.Label({
+                        text: f.label || GLib.path_get_basename(f.path),
+                        style: `font-size: 11.5px; font-weight: 700; color: ${tokens.textPrimary};`,
                     })));
-                }
-                if (sizeMode === 'expanded' && !isWide) {
-                    item.add_child(createMonoMeta(f.path.replace(GLib.get_home_dir(), '~'), tokens, 10));
+                    if (sizeMode === 'expanded' && !isWide) {
+                        textCol.add_child(setEllipsize(new St.Label({
+                            text: f.path.replace(GLib.get_home_dir(), '~'),
+                            style: `font-family: "${tokens.monoFamily}"; font-size: 9.5px; color: ${tokens.textMuted};`,
+                        })));
+                    }
+                    item.add_child(textCol);
                 }
 
                 const btn = new St.Button({
                     style_class: 'nexus-w-tile-btn',
-                    style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 10px; padding: 8px;`,
+                    style: `background-color: ${tokens.surfaceRaised}; border: 1px solid ${tokens.borderSubtle}; border-radius: ${ctrlRadius}px; padding: 7px 9px;`,
                     can_focus: true,
                     x_expand: true,
                     child: item,

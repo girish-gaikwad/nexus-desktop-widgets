@@ -2,14 +2,33 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createEmptyState, createHeader, setEllipsize } from '../common.js';
+import {
+    Badge,
+    EmptyState,
+    WidgetHeader,
+    loadIcon,
+    setEllipsize,
+} from '../ui/components.js';
+
+function classifyEntry(text) {
+    if (/^https?:\/\//i.test(text)) return 'URL';
+    if (text.includes('\n')) return 'MULTI';
+    return 'TEXT';
+}
+
+function relativeTime(tsMs) {
+    const sec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+    if (sec < 60) return 'now';
+    if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+    return `${Math.floor(sec / 3600)}h`;
+}
 
 export const clipboardDefinition = {
     id: 'clipboard',
     name: 'Clipboard',
-    description: 'Privacy-first clipboard history with explicit opt-in consent.',
+    description: 'Privacy-first clipboard history with explicit consent and copy feedback.',
     category: 'workspace',
-    icon: 'edit-paste-symbolic',
+    icon: 'clipboard',
     defaultSpan: { colSpan: 3, rowSpan: 3 },
     minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 5, rowSpan: 5 },
@@ -23,8 +42,10 @@ export const clipboardDefinition = {
     },
     create(ctx) {
         let timerId = 0;
-        let entries = [];
+        let toastTimerId = 0;
+        let entries = []; // { text, ts }
         let lastSeen = '';
+        let copiedIdx = -1;
         let lastParams = null;
 
         const pollClipboard = () => {
@@ -35,7 +56,8 @@ export const clipboardDefinition = {
             clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
                 if (!text || text === lastSeen) return;
                 lastSeen = text;
-                entries = [text, ...entries.filter(e => e !== text)].slice(0, s.maxEntries || 15);
+                const entry = { text, ts: Date.now() };
+                entries = [entry, ...entries.filter(e => e.text !== text)].slice(0, s.maxEntries || 15);
                 if (lastParams) {
                     render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
                 }
@@ -48,21 +70,20 @@ export const clipboardDefinition = {
             const { tokens, settings, sizeMode } = params;
             ctx.contentBox.destroy_all_children();
 
-            const actions = settings.consentGranted ? [{
-                icon: 'edit-clear-all-symbolic',
+            const actions = settings.consentGranted && entries.length > 0 ? [{
+                icon: 'trash',
                 onClick: () => {
                     entries = [];
+                    copiedIdx = -1;
                     render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
                 },
             }] : [];
 
-            const { row } = createHeader(
-                'edit-paste-symbolic',
-                'CLIPBOARD',
-                tokens,
+            const { row } = WidgetHeader('clipboard', 'CLIPBOARD', tokens, {
                 actions,
-                settings.consentGranted ? `${entries.length}` : 'PAUSED'
-            );
+                badge: settings.consentGranted ? `${entries.length}` : 'PAUSED',
+                compact: sizeMode === 'compact',
+            });
             ctx.contentBox.add_child(row);
 
             if (!settings.consentGranted) {
@@ -70,12 +91,13 @@ export const clipboardDefinition = {
                     vertical: true,
                     y_expand: true,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: 'spacing: 8px; margin-top: 6px;',
+                    style: `spacing: ${tokens.spacing.md}px; margin-top: 6px;`,
                 }));
-                box.add_child(createEmptyState('security-high-symbolic', 'Privacy Lock', 'Monitoring is off until enabled', tokens));
+                box.add_child(EmptyState('shield', 'Privacy Lock', 'Clipboard stays unmonitored until enabled', tokens));
                 const enableBtn = new St.Button({
                     x_align: Clutter.ActorAlign.CENTER,
-                    style: `background-color: ${tokens.accent}; color: #101114; border-radius: 9px; padding: 6px 14px; font-size: 11px; font-weight: 700;`,
+                    can_focus: true,
+                    style: `background-color: ${tokens.accent}; color: ${tokens.accentContrast}; border-radius: ${tokens.radii?.control ?? 10}px; padding: 7px 14px; font-size: 11.5px; font-weight: 700;`,
                     child: new St.Label({ text: 'Enable History' }),
                 });
                 enableBtn.connect('clicked', () => {
@@ -89,7 +111,7 @@ export const clipboardDefinition = {
             }
 
             if (entries.length === 0) {
-                ctx.contentBox.add_child(createEmptyState('edit-paste-symbolic', 'Empty', 'Copy text to capture entries', tokens));
+                ctx.contentBox.add_child(EmptyState('clipboard', 'Clipboard Ready', 'Copy text anywhere to capture', tokens));
                 return;
             }
 
@@ -100,24 +122,58 @@ export const clipboardDefinition = {
                 vscrollbar_policy: St.PolicyType.AUTOMATIC,
                 style: 'margin-top: 6px;',
             });
-            const list = new St.BoxLayout(boxLayoutProps({ vertical: true, style: 'spacing: 4px;' }));
+            const list = new St.BoxLayout(boxLayoutProps({
+                vertical: true,
+                style: `spacing: ${tokens.spacing.xs}px;`,
+            }));
             const limit = sizeMode === 'compact' ? 3 : entries.length;
+            const ctrlRadius = tokens.radii?.control ?? 10;
 
-            for (const item of entries.slice(0, limit)) {
-                const preview = item.replace(/\s+/g, ' ').trim();
+            for (let i = 0; i < Math.min(limit, entries.length); i++) {
+                const item = entries[i];
+                const preview = item.text.replace(/\s+/g, ' ').trim();
+                const isCopied = copiedIdx === i;
+
+                const rowBox = new St.BoxLayout(boxLayoutProps({
+                    vertical: false,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style: `spacing: ${tokens.spacing.sm}px;`,
+                }));
+                rowBox.add_child(loadIcon(isCopied ? 'check-circle' : 'clipboard', 12, isCopied ? tokens.semantic.success : tokens.accent));
+                rowBox.add_child(setEllipsize(new St.Label({
+                    text: preview,
+                    x_expand: true,
+                    style: `font-family: "${tokens.monoFamily}"; font-size: 11px; color: ${tokens.textPrimary}; text-align: left;`,
+                })));
+                if (sizeMode !== 'compact') {
+                    rowBox.add_child(Badge(isCopied ? 'COPIED' : classifyEntry(item.text), tokens, {
+                        color: isCopied ? tokens.semantic.success : tokens.textMuted,
+                    }));
+                    rowBox.add_child(new St.Label({
+                        text: relativeTime(item.ts),
+                        style: `font-family: "${tokens.monoFamily}"; font-size: 9.5px; color: ${tokens.textMuted};`,
+                    }));
+                }
+
                 const btn = new St.Button({
                     style_class: 'nexus-w-tile-btn',
-                    style: `background-color: ${tokens.elevatedBg}; border: 1px solid ${tokens.borderSubtle}; border-radius: 9px; padding: 6px 9px;`,
+                    style: `background-color: ${tokens.surfaceRaised}; border: 1px solid ${isCopied ? tokens.semantic.success : tokens.borderSubtle}; border-radius: ${ctrlRadius}px; padding: 6px 9px;`,
                     can_focus: true,
                     x_expand: true,
-                    child: setEllipsize(new St.Label({
-                        text: preview,
-                        style: `font-family: "${tokens.monoFamily}"; font-size: 11px; color: ${tokens.textPrimary}; text-align: left;`,
-                    })),
+                    child: rowBox,
                 });
                 btn.connect('clicked', () => {
-                    St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, item);
-                    lastSeen = item;
+                    St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, item.text);
+                    lastSeen = item.text;
+                    copiedIdx = i;
+                    render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
+                    ctx.tracker.removeTimer(toastTimerId);
+                    toastTimerId = ctx.tracker.addTimeout(GLib.PRIORITY_DEFAULT, 1400, () => {
+                        copiedIdx = -1;
+                        toastTimerId = 0;
+                        if (lastParams) render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
+                        return GLib.SOURCE_REMOVE;
+                    });
                 });
                 list.add_child(btn);
             }
@@ -136,9 +192,19 @@ export const clipboardDefinition = {
             render,
             configure: (p) => render(p),
             onThemeChanged: () => { if (lastParams) render({ ...lastParams, tokens: ctx.getTokens() }); },
-            suspend: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },
+            suspend: () => {
+                ctx.tracker.removeTimer(timerId);
+                ctx.tracker.removeTimer(toastTimerId);
+                timerId = 0;
+                toastTimerId = 0;
+            },
             resume: startTimer,
-            destroy: () => { ctx.tracker.removeTimer(timerId); timerId = 0; },
+            destroy: () => {
+                ctx.tracker.removeTimer(timerId);
+                ctx.tracker.removeTimer(toastTimerId);
+                timerId = 0;
+                toastTimerId = 0;
+            },
         };
     },
 };

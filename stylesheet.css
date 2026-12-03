@@ -1,81 +1,104 @@
-/* Nexus Widgets — Base Shell Stylesheet (Theme tokens applied dynamically) */
+/* Nexus Widgets — Base Shell Stylesheet (Visual Identity 3.0) */
 
 .nexus-widget-root {
   background-color: transparent;
 }
 
 .nexus-widget-card {
-  transition-duration: 150ms;
+  transition-duration: 160ms;
 }
 
 .nexus-widget-edit-mode {
-  border-radius: 14px;
-  border: 1px dashed rgba(255, 255, 255, 0.35);
+  border-radius: 18px;
 }
 
 .nexus-widget-dragging {
-  opacity: 0.88;
+  opacity: 0.90;
 }
 
 .nexus-widget-resizing {
-  opacity: 0.92;
+  opacity: 0.94;
 }
 
 .nexus-edit-actions {
-  padding: 6px;
-  spacing: 4px;
+  padding: 8px;
+  spacing: 5px;
 }
 
 .nexus-edit-action-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background-color: rgba(22, 24, 26, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #E6E9E7;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background-color: rgba(20, 22, 28, 0.88);
+  border: 1px solid rgba(242, 244, 248, 0.14);
+  color: #E8ECF2;
+  transition-duration: 120ms;
 }
 
 .nexus-edit-action-btn:hover {
-  background-color: rgba(130, 184, 138, 0.28);
-  border-color: rgba(130, 184, 138, 0.65);
+  background-color: rgba(139, 201, 154, 0.24);
+  border-color: rgba(139, 201, 154, 0.55);
+  color: #F4F7FA;
 }
 
 .nexus-edit-action-btn-danger:hover {
-  background-color: rgba(224, 27, 36, 0.45);
-  border-color: #e01b24;
+  background-color: rgba(242, 107, 107, 0.28);
+  border-color: rgba(242, 107, 107, 0.70);
+  color: #FFDCDC;
 }
 
 .nexus-resize-handle {
-  width: 22px;
-  height: 22px;
-  margin: 5px;
-  border-radius: 6px;
-  background-color: rgba(22, 24, 26, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #E6E9E7;
+  width: 24px;
+  height: 24px;
+  margin: 6px;
+  border-radius: 8px;
+  background-color: rgba(20, 22, 28, 0.88);
+  border: 1px solid rgba(242, 244, 248, 0.16);
+  color: #E8ECF2;
+  transition-duration: 120ms;
 }
 
 .nexus-resize-handle:hover {
-  background-color: #82B88A;
-  color: #111315;
+  background-color: rgba(139, 201, 154, 0.92);
+  border-color: rgba(139, 201, 154, 1.0);
+  color: #111318;
 }
 
 .nexus-resize-edge {
-  width: 14px;
-  height: 14px;
-  margin: 2px;
-  background-color: rgba(255, 255, 255, 0.22);
-  border-radius: 4px;
+  width: 18px;
+  height: 6px;
+  margin: 4px;
+  background-color: rgba(242, 244, 248, 0.28);
+  border-radius: 999px;
+  transition-duration: 120ms;
+}
+
+.nexus-resize-edge:hover {
+  background-color: rgba(139, 201, 154, 0.88);
+}
+
+.nexus-resize-edge-v {
+  width: 6px;
+  height: 18px;
+  margin: 4px;
+  background-color: rgba(242, 244, 248, 0.28);
+  border-radius: 999px;
+  transition-duration: 120ms;
+}
+
+.nexus-resize-edge-v:hover {
+  background-color: rgba(139, 201, 154, 0.88);
 }
 
 .nexus-control-pill {
   padding: 5px 10px;
   spacing: 4px;
+  transition-duration: 150ms;
 }
 
 .nexus-pill-grip {
-  margin-right: 4px;
-  opacity: 0.55;
+  margin-right: 2px;
+  opacity: 0.45;
 }
 
 .nexus-pill-btn {
@@ -83,42 +106,50 @@
   height: 30px;
   border-radius: 999px;
   background-color: transparent;
+  border: 1px solid transparent;
+  transition-duration: 120ms;
 }
 
 .nexus-pill-btn:hover {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(242, 244, 248, 0.10);
+  border-color: rgba(242, 244, 248, 0.10);
 }
 
 .nexus-pill-btn-active {
-  background-color: rgba(130, 184, 138, 0.26);
-  color: #82B88A;
+  background-color: rgba(139, 201, 154, 0.20);
+  border-color: rgba(139, 201, 154, 0.36);
+  color: #8BC99A;
 }
 
 .nexus-quick-add-item {
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition-duration: 120ms;
 }
 
 .nexus-quick-add-item:hover {
-  background-color: rgba(255, 255, 255, 0.10);
+  background-color: rgba(242, 244, 248, 0.08);
+  border-color: rgba(242, 244, 248, 0.10);
 }
 
 .nexus-w-icon-btn {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: 7px;
+  transition-duration: 120ms;
 }
 
 .nexus-w-icon-btn:hover {
-  background-color: rgba(255, 255, 255, 0.10);
+  background-color: rgba(242, 244, 248, 0.10);
 }
 
 .nexus-w-tile-btn {
-  padding: 6px 8px;
-  border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.05);
+  padding: 8px;
+  border-radius: 10px;
+  transition-duration: 130ms;
 }
 
 .nexus-w-tile-btn:hover {
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(242, 244, 248, 0.10);
 }

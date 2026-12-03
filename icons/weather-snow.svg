@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="snCloud" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#EFF5FC"/>
+      <stop offset="100%" stop-color="#B9CBE0"/>
+    </linearGradient>
+  </defs>
+  <path d="M22.5 19H9.5a4.5 4.5 0 0 1-.4-8.98A6 6 0 0 1 21 11.5a3.8 3.8 0 0 1 1.5 7.5z" fill="url(#snCloud)"/>
+  <circle cx="10.5" cy="23.5" r="1.5" fill="#BEE8FF"/>
+  <circle cx="16" cy="25.5" r="1.5" fill="#E3F5FF"/>
+  <circle cx="21.5" cy="23.5" r="1.5" fill="#BEE8FF"/>
+</svg>

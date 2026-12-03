@@ -2,26 +2,52 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { createMonoMeta, createStatusPill, setEllipsize } from '../common.js';
+import {
+    Badge,
+    Divider,
+    EmptyState,
+    StatPill,
+    UnavailableState,
+    loadIcon,
+    setEllipsize,
+} from '../ui/components.js';
 import { fetchJson } from '../../utils/http.js';
+import { logDebug } from '../../utils/logger.js';
 
-function weatherLabelAndIcon(code) {
-    if (code === 0) return ['Clear Sky', 'weather-clear-symbolic'];
-    if (code <= 3) return ['Partly Cloudy', 'weather-few-clouds-symbolic'];
-    if (code <= 48) return ['Fog', 'weather-fog-symbolic'];
-    if (code <= 67) return ['Rain', 'weather-showers-symbolic'];
-    if (code <= 77) return ['Snow', 'weather-snow-symbolic'];
-    if (code <= 82) return ['Drizzle', 'weather-showers-scattered-symbolic'];
-    return ['Storm', 'weather-storm-symbolic'];
+function weatherMeta(code, isDay = true) {
+    if (code === 0) {
+        return {
+            label: 'Clear Sky',
+            icon: isDay ? 'weather-clear-day' : 'weather-clear-night',
+            tint: isDay ? '#F4B95D' : '#8CB4FF',
+        };
+    }
+    if (code <= 3) {
+        return {
+            label: code === 1 ? 'Mostly Clear' : 'Partly Cloudy',
+            icon: code <= 2 ? 'weather-partly-cloudy' : 'weather-cloudy',
+            tint: '#8CC4EE',
+        };
+    }
+    if (code <= 48) {
+        return { label: 'Fog', icon: 'weather-fog', tint: '#9FB3C8' };
+    }
+    if (code <= 67 || (code >= 80 && code <= 82)) {
+        return { label: code >= 80 ? 'Showers' : 'Rain', icon: 'weather-rain', tint: '#63D8DE' };
+    }
+    if (code <= 77) {
+        return { label: 'Snow', icon: 'weather-snow', tint: '#BBE6FF' };
+    }
+    return { label: 'Thunderstorm', icon: 'weather-storm', tint: '#E8B86D' };
 }
 
 export const weatherDefinition = {
     id: 'weather',
     name: 'Weather',
-    description: 'Cyan-accented weather card with live conditions, telemetry, and forecast.',
+    description: 'Layered condition artwork, atmospheric tint, forecast strip, and telemetry.',
     category: 'media',
-    icon: 'weather-clear-symbolic',
-    defaultSpan: { colSpan: 2, rowSpan: 2 },
+    icon: 'sun',
+    defaultSpan: { colSpan: 3, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 5, rowSpan: 4 },
     defaultSettings: {
@@ -57,11 +83,14 @@ export const weatherDefinition = {
                     }
                 }
                 const unitParam = s.unit === 'F' ? '&temperature_unit=fahrenheit' : '';
-                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto${unitParam}`;
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto${unitParam}`;
                 weatherData = await fetchJson(url);
                 errorMsg = null;
+                ctx.setUnavailable?.(false);
             } catch (e) {
-                errorMsg = `Offline (${e.message})`;
+                logDebug('Weather', 'Fetch failed:', e.message);
+                errorMsg = 'Check connection or retry';
+                if (!weatherData) ctx.setUnavailable?.(true);
             }
             if (lastParams) {
                 render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
@@ -77,109 +106,113 @@ export const weatherDefinition = {
                 vertical: true,
                 x_expand: true,
                 y_expand: true,
+                style: `spacing: ${tokens.spacing.xs}px;`,
             }));
 
             const cityRow = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 5px;',
+                style: `spacing: ${tokens.spacing.sm}px;`,
             }));
-            cityRow.add_child(new St.Icon({
-                icon_name: 'find-location-symbolic',
-                icon_size: 12,
-                style: `color: ${tokens.accent};`,
-            }));
+            cityRow.add_child(loadIcon('location', 12, tokens.accent));
             cityRow.add_child(setEllipsize(new St.Label({
-                text: settings.city || 'Weather',
+                text: (settings.city || 'Weather').toUpperCase(),
                 x_expand: true,
-                style: `font-size: 13px; font-weight: 700; color: ${tokens.textPrimary};`,
+                style: `font-family: "${tokens.monoFamily}"; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: ${tokens.textSecondary};`,
             })));
             if (sizeMode !== 'compact') {
-                cityRow.add_child(createStatusPill(`°${settings.unit || 'C'}`, tokens));
+                cityRow.add_child(Badge(`°${settings.unit || 'C'}`, tokens));
             }
             root.add_child(cityRow);
 
             if (errorMsg && !weatherData) {
-                root.add_child(new St.Label({
-                    text: errorMsg,
-                    style: `font-size: 11px; color: ${tokens.textMuted}; margin-top: 8px;`,
-                }));
+                root.add_child(UnavailableState({
+                    icon: 'cloud',
+                    title: 'Weather Unavailable',
+                    reason: errorMsg,
+                    actionLabel: 'Retry',
+                    onAction: () => fetchWeather(),
+                }, tokens));
                 ctx.contentBox.add_child(root);
                 return;
             }
 
             if (!weatherData?.current) {
-                root.add_child(new St.Label({
-                    text: 'Fetching...',
-                    style: `font-size: 12px; color: ${tokens.textMuted}; margin-top: 8px;`,
-                }));
+                root.add_child(EmptyState('sun', 'Syncing Forecast', settings.city || 'Locating...', tokens));
                 ctx.contentBox.add_child(root);
                 return;
             }
 
             const cur = weatherData.current;
-            const [condText, condIcon] = weatherLabelAndIcon(cur.weather_code);
+            const isDay = cur.is_day !== 0;
+            const cond = weatherMeta(cur.weather_code, isDay);
+            const condAccent = tokens.tintEnabled ? tokens.accent : cond.tint;
             const hi = weatherData.daily?.temperature_2m_max?.[0];
             const lo = weatherData.daily?.temperature_2m_min?.[0];
 
             const heroRow = new St.BoxLayout(boxLayoutProps({
                 vertical: false,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 10px; margin-top: 4px;',
+                style: `spacing: ${tokens.spacing.md}px; margin-top: 2px;`,
             }));
             heroRow.add_child(new St.Label({
                 text: `${Math.round(cur.temperature_2m)}°`,
-                style: `font-size: ${sizeMode === 'compact' ? 30 : 40}px; font-weight: 800; color: ${tokens.textPrimary};`,
+                style: `font-family: "${tokens.displayFontFamily}"; font-size: ${sizeMode === 'compact' ? 32 : 44}px; font-weight: 800; letter-spacing: -1.8px; color: ${tokens.textPrimary};`,
             }));
-            if (isWide) {
-                heroRow.add_child(new St.Widget({ x_expand: true }));
-                heroRow.add_child(new St.Icon({
-                    icon_name: condIcon,
-                    icon_size: 28,
-                    style: `color: ${tokens.accent};`,
-                }));
-            }
+            heroRow.add_child(new St.Widget({ x_expand: true }));
+            heroRow.add_child(loadIcon(cond.icon, sizeMode === 'compact' ? 28 : 36));
             root.add_child(heroRow);
 
             root.add_child(new St.Widget({ y_expand: true }));
 
-            if (!isWide) {
-                root.add_child(new St.Icon({
-                    icon_name: condIcon,
-                    icon_size: 18,
-                    style: `color: ${tokens.accent}; margin-bottom: 2px;`,
-                    x_align: Clutter.ActorAlign.START,
-                }));
-            }
             root.add_child(setEllipsize(new St.Label({
-                text: condText,
-                style: `font-size: 12px; font-weight: 700; color: ${tokens.textPrimary};`,
+                text: cond.label,
+                style: `font-size: 12.5px; font-weight: 700; color: ${condAccent};`,
             })));
-            if (hi !== undefined && lo !== undefined) {
-                const details = sizeMode === 'compact'
-                    ? `H:${Math.round(hi)}° L:${Math.round(lo)}°`
-                    : `H:${Math.round(hi)}° L:${Math.round(lo)}°  •  ${cur.relative_humidity_2m}% RH`;
-                root.add_child(createMonoMeta(details, tokens, 10));
+
+            if (sizeMode === 'compact') {
+                if (hi !== undefined && lo !== undefined) {
+                    root.add_child(new St.Label({
+                        text: `H ${Math.round(hi)}° · L ${Math.round(lo)}°`,
+                        style: `font-family: "${tokens.monoFamily}"; font-size: 10px; color: ${tokens.textMuted};`,
+                    }));
+                }
+            } else {
+                const pills = new St.BoxLayout(boxLayoutProps({
+                    vertical: false,
+                    style: `spacing: ${tokens.spacing.sm}px; margin-top: 4px;`,
+                }));
+                if (hi !== undefined && lo !== undefined) {
+                    pills.add_child(StatPill(`${Math.round(hi)}°/${Math.round(lo)}°`, tokens, { color: condAccent, subtle: true }));
+                }
+                if (cur.relative_humidity_2m !== undefined) {
+                    pills.add_child(StatPill(`${cur.relative_humidity_2m}%`, tokens, { icon: 'droplet', color: condAccent, subtle: true }));
+                }
+                if (isWide && cur.wind_speed_10m !== undefined) {
+                    pills.add_child(StatPill(`${Math.round(cur.wind_speed_10m)} km/h`, tokens, { icon: 'wind', color: condAccent, subtle: true }));
+                }
+                root.add_child(pills);
             }
 
             if (sizeMode === 'expanded' && weatherData.daily?.time?.length) {
+                root.add_child(Divider(tokens, { margin: 6 }));
                 const fRow = new St.BoxLayout(boxLayoutProps({
                     vertical: false,
-                    style: `spacing: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid ${tokens.borderSubtle};`,
+                    style: `spacing: ${tokens.spacing.sm}px;`,
                 }));
                 for (let i = 1; i < Math.min(5, weatherData.daily.time.length); i++) {
-                    const [, fIcon] = weatherLabelAndIcon(weatherData.daily.weather_code[i]);
+                    const fc = weatherMeta(weatherData.daily.weather_code[i], true);
                     const col = new St.BoxLayout(boxLayoutProps({
                         vertical: true,
                         x_expand: true,
                         x_align: Clutter.ActorAlign.CENTER,
-                        style: 'spacing: 2px;',
+                        style: `background-color: ${tokens.surfaceInset}; border-radius: ${tokens.radii?.chip ?? 6}px; padding: 5px 4px; spacing: 3px;`,
                     }));
                     col.add_child(new St.Label({
                         text: weatherData.daily.time[i].slice(5),
                         style: `font-family: "${tokens.monoFamily}"; font-size: 9px; color: ${tokens.textMuted};`,
                     }));
-                    col.add_child(new St.Icon({ icon_name: fIcon, icon_size: 14, style: `color: ${tokens.accent};` }));
+                    col.add_child(loadIcon(fc.icon, 16));
                     col.add_child(new St.Label({
                         text: `${Math.round(weatherData.daily.temperature_2m_max[i])}°`,
                         style: `font-family: "${tokens.monoFamily}"; font-size: 10px; font-weight: 700; color: ${tokens.textPrimary};`,

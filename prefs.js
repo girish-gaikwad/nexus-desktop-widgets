@@ -9,27 +9,47 @@ import { buildAboutPage } from './preferences/pages/about-page.js';
 
 export default class NexusDesktopWidgetsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
-        window.set_default_size(760, 620);
+        window.set_default_size(780, 640);
         window.set_search_enabled(true);
 
         const settings = this.getSettings();
         const persistence = new PersistenceManager();
-        persistence.load();
+        persistence.load({
+            currentAppearanceMode: settings.get_string('appearance-mode'),
+        });
 
-        const layoutResult = buildLayoutPage({ window, persistence });
+        let overviewResult = null;
+        let libraryResult = null;
+        let layoutResult = null;
 
-        window.add(buildOverviewPage({ settings, persistence }));
-        window.add(buildLibraryPage({
-            settings,
+        overviewResult = buildOverviewPage({ settings, persistence });
+        libraryResult = buildLibraryPage({
             persistence,
-            onLayoutChanged: () => layoutResult.rebuild(),
-        }));
+            onLayoutChanged: () => {
+                overviewResult?.rebuild();
+                layoutResult?.rebuild();
+            },
+        });
+        layoutResult = buildLayoutPage({
+            window,
+            persistence,
+            onLayoutChanged: () => {
+                overviewResult?.rebuild();
+                libraryResult?.rebuild();
+            },
+        });
+        const appearanceResult = buildAppearancePage({ settings });
+
+        window.add(overviewResult.page);
+        window.add(libraryResult.page);
         window.add(layoutResult.page);
-        window.add(buildAppearancePage({ settings }));
+        window.add(appearanceResult.page);
         window.add(buildSettingsPage({ settings }));
         window.add(buildAboutPage({ metadata: this.metadata }));
 
         window.connect('close-request', () => {
+            overviewResult?.destroy?.();
+            appearanceResult?.destroy?.();
             persistence.destroy();
             return false;
         });

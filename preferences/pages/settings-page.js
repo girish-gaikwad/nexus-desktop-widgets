@@ -10,27 +10,13 @@ export function buildSettingsPage({ settings }) {
 
     const gridGroup = new Adw.PreferencesGroup({
         title: 'Desktop Grid',
-        description: 'Configure cell dimensions, spacing, snapping, and collision behavior.',
+        description: 'Adaptive square grid computed from monitor work area (140px target cell, 16px gap).',
     });
 
-    const addSpin = (title, key, lower, upper, step = 2) => {
-        const row = new Adw.SpinRow({
-            title,
-            adjustment: new Gtk.Adjustment({
-                value: settings.get_int(key),
-                lower,
-                upper,
-                step_increment: step,
-            }),
-        });
-        row.connect('notify::value', () => settings.set_int(key, Math.round(row.value)));
-        gridGroup.add(row);
-    };
-
-    addSpin('Cell Width (px)', 'grid-cell-width', 56, 160);
-    addSpin('Cell Height (px)', 'grid-cell-height', 56, 160);
-    addSpin('Grid Spacing (px)', 'grid-spacing', 0, 40);
-    addSpin('Outer Margin (px)', 'grid-margin', 0, 64);
+    gridGroup.add(new Adw.ActionRow({
+        title: 'Adaptive Grid',
+        subtitle: '12×6 on 1920×1080 · scales automatically across monitors and HiDPI',
+    }));
 
     const snapRow = new Adw.SwitchRow({
         title: 'Snap to Grid',
@@ -54,7 +40,7 @@ export function buildSettingsPage({ settings }) {
 
     const motionRow = new Adw.SwitchRow({
         title: 'Reduced Motion',
-        subtitle: 'Disable ambient animations and UI transitions',
+        subtitle: 'Disable ambient animations, value tweening, and UI transitions',
     });
     settings.bind('reduced-motion', motionRow, 'active', Gio.SettingsBindFlags.DEFAULT);
     behaviorGroup.add(motionRow);
@@ -68,7 +54,7 @@ export function buildSettingsPage({ settings }) {
 
     const resetPillRow = new Adw.ActionRow({
         title: 'Reset Control Pill Position',
-        subtitle: 'Re-center the floating Control Pill at the bottom of the primary monitor',
+        subtitle: 'Re-center the floating Control Pill on the primary monitor',
     });
     const resetPillBtn = new Gtk.Button({ label: 'Reset', valign: Gtk.Align.CENTER });
     resetPillBtn.connect('clicked', () => {

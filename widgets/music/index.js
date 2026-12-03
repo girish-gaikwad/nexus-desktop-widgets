@@ -3,8 +3,16 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Cairo from 'gi://cairo';
 import { boxLayoutProps } from '../../utils/compatibility.js';
-import { parseHexColor } from '../../themes/tokens.js';
-import { createIconButton, createProgressBar, createStatusPill, setEllipsize } from '../common.js';
+import { hexToRgba, parseHexColor } from '../../themes/tokens.js';
+import {
+    Badge,
+    IconButton,
+    IconChip,
+    loadIcon,
+    setEllipsize,
+    setIconSource,
+} from '../ui/components.js';
+import { BarMeter, MiniBarChart } from '../ui/charts.js';
 import { MprisController, LocalFolderPlayer } from '../../utils/mpris.js';
 
 function formatTime(sec) {
@@ -17,9 +25,9 @@ function formatTime(sec) {
 export const musicDefinition = {
     id: 'music',
     name: 'Music Player',
-    description: 'Artwork-first media player with Vinyl, Equalizer, MPRIS, and local playback.',
+    description: 'MPRIS2 & local GStreamer player with Vinyl, Artwork, Equalizer, and Minimal modes.',
     category: 'media',
-    icon: 'audio-x-generic-symbolic',
+    icon: 'music-note',
     defaultSpan: { colSpan: 4, rowSpan: 2 },
     minSpan: { colSpan: 2, rowSpan: 2 },
     maxSpan: { colSpan: 6, rowSpan: 4 },
@@ -57,6 +65,8 @@ export const musicDefinition = {
         let artBin = null;
         let visualCanvas = null;
 
+        const eqValues = Array(14).fill(0.16);
+
         const ensureLocalPlayer = () => {
             if (!localPlayer) {
                 localPlayer = new LocalFolderPlayer();
@@ -75,73 +85,67 @@ export const musicDefinition = {
             const cr = area.get_context();
             if (!cr) return;
 
-            const [ar, ag, ab] = parseHexColor(tokens.accent);
-            const cx = w / 2;
-            const cy = h / 2;
-            const r = Math.min(cx, cy) - 3;
+            try {
+                const [ar, ag, ab] = parseHexColor(tokens.accent);
+                const cx = w / 2;
+                const cy = h / 2;
+                const r = Math.min(cx, cy) - 3;
 
-            cr.setOperator(Cairo.Operator.CLEAR);
-            cr.paint();
-            cr.setOperator(Cairo.Operator.OVER);
+                cr.setOperator(Cairo.Operator.CLEAR);
+                cr.paint();
+                cr.setOperator(Cairo.Operator.OVER);
 
-            cr.save();
-            cr.translate(cx, cy);
-            cr.rotate(spinAngle);
+                cr.save();
+                cr.translate(cx, cy);
+                cr.rotate(spinAngle);
 
-            // Outer disc
-            cr.setSourceRGBA(0.08, 0.09, 0.11, 0.98);
-            cr.arc(0, 0, r, 0, Math.PI * 2);
-            cr.fill();
-
-            // Grooves
-            for (let gr = r * 0.44; gr < r * 0.92; gr += 4.5) {
-                cr.setSourceRGBA(1, 1, 1, 0.07);
-                cr.setLineWidth(0.9);
-                cr.arc(0, 0, gr, 0, Math.PI * 2);
-                cr.stroke();
-            }
-
-            // Specular highlight arc
-            cr.setSourceRGBA(1, 1, 1, 0.16);
-            cr.setLineWidth(1.6);
-            cr.arc(0, 0, r * 0.72, -0.8, 0.35);
-            cr.stroke();
-
-            // Center accent label
-            cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.92);
-            cr.arc(0, 0, r * 0.34, 0, Math.PI * 2);
-            cr.fill();
-
-            // Spindle hole
-            cr.setSourceRGBA(0.08, 0.09, 0.11, 1.0);
-            cr.arc(0, 0, r * 0.10, 0, Math.PI * 2);
-            cr.fill();
-
-            cr.restore();
-        };
-
-        const paintEq = (area, tokens) => {
-            const [w, h] = area.get_surface_size();
-            if (w <= 0 || h <= 0) return;
-            const cr = area.get_context();
-            if (!cr) return;
-
-            const [ar, ag, ab] = parseHexColor(tokens.accent);
-            cr.setOperator(Cairo.Operator.CLEAR);
-            cr.paint();
-            cr.setOperator(Cairo.Operator.OVER);
-
-            const bars = 12;
-            const gap = 3;
-            const bw = Math.max(3, (w - (bars - 1) * gap) / bars);
-            for (let i = 0; i < bars; i++) {
-                const amp = isPlaying
-                    ? (0.25 + 0.75 * Math.abs(Math.sin(spinAngle * 2.2 + i * 0.65)))
-                    : 0.14;
-                const bh = Math.max(4, h * 0.85 * amp);
-                cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, isPlaying ? 0.85 : 0.35);
-                cr.rectangle(i * (bw + gap), h - bh, bw, bh);
+                // Soft outer ambient rim
+                cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, isPlaying ? 0.22 : 0.08);
+                cr.arc(0, 0, r + 2, 0, Math.PI * 2);
                 cr.fill();
+
+                // Disc body
+                const discGrad = new Cairo.RadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+                discGrad.addColorStopRGBA(0, 0.18, 0.19, 0.23, 0.99);
+                discGrad.addColorStopRGBA(1, 0.06, 0.07, 0.09, 0.99);
+                cr.setSource(discGrad);
+                cr.arc(0, 0, r, 0, Math.PI * 2);
+                cr.fill();
+
+                // Concentric micro-grooves
+                for (let gr = r * 0.42; gr < r * 0.93; gr += 3.6) {
+                    cr.setSourceRGBA(1, 1, 1, 0.065);
+                    cr.setLineWidth(0.8);
+                    cr.arc(0, 0, gr, 0, Math.PI * 2);
+                    cr.stroke();
+                }
+
+                // Anisotropic specular highlight arcs
+                cr.setSourceRGBA(1, 1, 1, 0.18);
+                cr.setLineWidth(1.5);
+                cr.arc(0, 0, r * 0.72, -0.75, 0.35);
+                cr.stroke();
+                cr.arc(0, 0, r * 0.72, Math.PI - 0.75, Math.PI + 0.35);
+                cr.stroke();
+
+                // Center label
+                cr.setSourceRGBA(ar / 255, ag / 255, ab / 255, 0.95);
+                cr.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+                cr.fill();
+
+                // Inner ring + spindle hole
+                cr.setSourceRGBA(1, 1, 1, 0.35);
+                cr.setLineWidth(1);
+                cr.arc(0, 0, r * 0.27, 0, Math.PI * 2);
+                cr.stroke();
+
+                cr.setSourceRGBA(0.08, 0.09, 0.11, 1.0);
+                cr.arc(0, 0, r * 0.09, 0, Math.PI * 2);
+                cr.fill();
+
+                cr.restore();
+            } finally {
+                if (typeof cr.$dispose === 'function') cr.$dispose();
             }
         };
 
@@ -151,9 +155,7 @@ export const musicDefinition = {
             if (titleLbl) titleLbl.text = state.title || 'Ready to Play';
             if (artistLbl) artistLbl.text = state.artist || 'No active media';
             if (playIcon) {
-                playIcon.icon_name = isPlaying
-                    ? 'media-playback-pause-symbolic'
-                    : 'media-playback-start-symbolic';
+                setIconSource(playIcon, isPlaying ? 'pause' : 'play');
             }
             if (progress && state.lengthSec > 0) {
                 progress.update((state.positionSec / state.lengthSec) * 100);
@@ -163,25 +165,22 @@ export const musicDefinition = {
             if (posLbl) posLbl.text = formatTime(state.positionSec);
             if (durLbl) durLbl.text = formatTime(state.lengthSec);
 
+            const tokens = ctx.getTokens();
+            const artRadius = tokens.radii?.control ?? 12;
             if (artBin) {
                 if (state.artUrl && state.artUrl.startsWith('file://')) {
-                    artBin.set_style(`background-image: url("${state.artUrl}"); background-size: cover; border-radius: 14px;`);
+                    artBin.set_style(`background-image: url("${state.artUrl}"); background-size: cover; border-radius: ${artRadius}px; border: 1px solid ${tokens.borderSubtle}; box-shadow: 0 8px 22px ${hexToRgba(tokens.accent, 0.24)};`);
                     artBin.set_child(null);
                 } else {
-                    artBin.set_style(`background-color: ${ctx.getTokens().elevatedBg}; border: 1px solid ${ctx.getTokens().borderSubtle}; border-radius: 14px;`);
-                    artBin.set_child(new St.Icon({
-                        icon_name: 'audio-x-generic-symbolic',
-                        icon_size: 32,
-                        style: `color: ${ctx.getTokens().accent};`,
-                    }));
+                    artBin.set_style(`background-color: ${tokens.surfaceRaised}; border: 1px solid ${tokens.borderSubtle}; border-radius: ${artRadius}px;`);
+                    artBin.set_child(IconChip('music-note', tokens, { size: 42, iconSize: 22 }));
                 }
             }
-            const tokens = ctx.getTokens();
             if (shuffleBtn) {
-                shuffleBtn.set_style(state.shuffle ? `color: ${tokens.accent};` : `color: ${tokens.textMuted};`);
+                shuffleBtn.set_style(`color: ${state.shuffle ? tokens.accent : tokens.textMuted};`);
             }
             if (repeatBtn) {
-                repeatBtn.set_style(state.loopStatus !== 'None' ? `color: ${tokens.accent};` : `color: ${tokens.textMuted};`);
+                repeatBtn.set_style(`color: ${state.loopStatus !== 'None' ? tokens.accent : tokens.textMuted};`);
             }
         };
 
@@ -222,13 +221,13 @@ export const musicDefinition = {
             lastParams = params;
             const { tokens, sizeMode, isWide, settings } = params;
             ctx.contentBox.destroy_all_children();
+            if (progress) { progress.destroy(); progress = null; }
             artBin = null;
             visualCanvas = null;
             titleLbl = null;
             artistLbl = null;
             posLbl = null;
             durLbl = null;
-            progress = null;
             playIcon = null;
             shuffleBtn = null;
             repeatBtn = null;
@@ -241,27 +240,36 @@ export const musicDefinition = {
                     x_expand: true,
                     y_expand: true,
                     y_align: Clutter.ActorAlign.CENTER,
-                    style: 'spacing: 10px;',
+                    style: `spacing: ${tokens.spacing.md}px;`,
                 }));
                 artBin = new St.Bin({
-                    width: 48,
-                    height: 48,
-                    style: `background-color: ${tokens.elevatedBg}; border-radius: 10px;`,
-                    child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 20, style: `color: ${tokens.accent};` }),
+                    width: 46,
+                    height: 46,
+                    style: `background-color: ${tokens.surfaceRaised}; border: 1px solid ${tokens.borderSubtle}; border-radius: ${tokens.radii?.control ?? 10}px;`,
+                    child: loadIcon('music-note', 18, tokens.accent),
                 });
                 box.add_child(artBin);
+
+                const col = new St.BoxLayout(boxLayoutProps({ vertical: true, x_expand: true, style: 'spacing: 2px;' }));
                 titleLbl = setEllipsize(new St.Label({
                     text: lastState?.title || 'Ready',
-                    x_expand: true,
                     style: `font-size: 12px; font-weight: 700; color: ${tokens.textPrimary};`,
                 }));
-                box.add_child(titleLbl);
-                playIcon = new St.Icon({
-                    icon_name: isPlaying ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic',
-                    icon_size: 18,
-                    style: `color: ${tokens.accent};`,
+                artistLbl = setEllipsize(new St.Label({
+                    text: lastState?.artist || 'No media',
+                    style: `font-size: 10.5px; color: ${tokens.textMuted};`,
+                }));
+                col.add_child(titleLbl);
+                col.add_child(artistLbl);
+                box.add_child(col);
+
+                playIcon = loadIcon(isPlaying ? 'pause' : 'play', 16, tokens.accentContrast);
+                const pBtn = new St.Button({
+                    width: 34,
+                    height: 34,
+                    style: `background-color: ${tokens.accent}; border-radius: 999px;`,
+                    child: playIcon,
                 });
-                const pBtn = new St.Button({ style_class: 'nexus-w-icon-btn', child: playIcon });
                 pBtn.connect('clicked', () => {
                     if (ctx.getSettings().sourceMode === 'local') {
                         ensureLocalPlayer();
@@ -280,7 +288,7 @@ export const musicDefinition = {
                 vertical: !isWide,
                 x_expand: true,
                 y_expand: true,
-                style: isWide ? 'spacing: 16px;' : 'spacing: 10px;',
+                style: isWide ? `spacing: ${tokens.spacing.xl}px;` : `spacing: ${tokens.spacing.md}px;`,
             }));
 
             if (style !== 'minimal') {
@@ -295,13 +303,11 @@ export const musicDefinition = {
                     visualCanvas.connect('repaint', (a) => paintVinyl(a, tokens));
                     root.add_child(visualCanvas);
                 } else if (style === 'equalizer') {
-                    visualCanvas = new St.DrawingArea({
-                        width: isWide ? artSize : undefined,
+                    visualCanvas = MiniBarChart(() => eqValues, tokens, {
                         height: isWide ? artSize : 46,
-                        x_expand: !isWide,
-                        y_align: Clutter.ActorAlign.CENTER,
+                        gap: 4,
                     });
-                    visualCanvas.connect('repaint', (a) => paintEq(a, tokens));
+                    if (isWide) visualCanvas.width = artSize;
                     root.add_child(visualCanvas);
                 } else {
                     artBin = new St.Bin({
@@ -309,8 +315,8 @@ export const musicDefinition = {
                         height: artSize,
                         x_align: Clutter.ActorAlign.CENTER,
                         y_align: Clutter.ActorAlign.CENTER,
-                        style: `background-color: ${tokens.elevatedBg}; border-radius: 14px;`,
-                        child: new St.Icon({ icon_name: 'audio-x-generic-symbolic', icon_size: 36, style: `color: ${tokens.accent};` }),
+                        style: `background-color: ${tokens.surfaceRaised}; border: 1px solid ${tokens.borderSubtle}; border-radius: ${tokens.radii?.control ?? 12}px;`,
+                        child: IconChip('music-note', tokens, { size: 42, iconSize: 22 }),
                     });
                     root.add_child(artBin);
                 }
@@ -321,18 +327,22 @@ export const musicDefinition = {
                 x_expand: true,
                 y_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 4px;',
+                style: `spacing: ${tokens.spacing.xs}px;`,
             }));
 
-            const topRow = new St.BoxLayout(boxLayoutProps({ vertical: false, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' }));
+            const topRow = new St.BoxLayout(boxLayoutProps({
+                vertical: false,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: `spacing: ${tokens.spacing.sm}px;`,
+            }));
             titleLbl = setEllipsize(new St.Label({
                 text: lastState?.title || 'Ready to Play',
                 x_expand: true,
-                style: `font-size: ${sizeMode === 'expanded' ? 15 : 13}px; font-weight: 700; color: ${tokens.textPrimary};`,
+                style: `font-size: ${sizeMode === 'expanded' ? 16 : 14}px; font-weight: 800; letter-spacing: -0.2px; color: ${tokens.textPrimary};`,
             }));
             topRow.add_child(titleLbl);
-            topRow.add_child(createStatusPill(settings.sourceMode === 'local' ? 'LOCAL' : 'MPRIS', tokens));
-            topRow.add_child(createIconButton('object-flip-horizontal-symbolic', tokens, () => {
+            topRow.add_child(Badge(settings.sourceMode === 'local' ? 'LOCAL' : 'MPRIS', tokens));
+            topRow.add_child(IconButton('swap', tokens, () => {
                 const nextMode = ctx.getSettings().sourceMode === 'local' ? 'mpris' : 'local';
                 ctx.updateSettings({ sourceMode: nextMode });
                 render({ ...lastParams, settings: ctx.getSettings(), tokens: ctx.getTokens() });
@@ -343,17 +353,17 @@ export const musicDefinition = {
                 style: `font-size: 12px; color: ${tokens.textSecondary}; margin-bottom: 4px;`,
             }));
 
-            progress = createProgressBar(0, tokens, 4);
+            progress = BarMeter(0, tokens, { height: 4 });
 
             const timeRow = new St.BoxLayout(boxLayoutProps({ vertical: false, style: 'margin-top: 2px;' }));
             posLbl = new St.Label({
                 text: '0:00',
                 x_expand: true,
-                style: `font-family: "${tokens.monoFamily}"; font-size: 10px; color: ${tokens.textMuted};`,
+                style: `font-family: "${tokens.monoFamily}"; font-size: 9.5px; color: ${tokens.textMuted};`,
             });
             durLbl = new St.Label({
                 text: '0:00',
-                style: `font-family: "${tokens.monoFamily}"; font-size: 10px; color: ${tokens.textMuted};`,
+                style: `font-family: "${tokens.monoFamily}"; font-size: 9.5px; color: ${tokens.textMuted};`,
             });
             timeRow.add_child(posLbl);
             timeRow.add_child(durLbl);
@@ -362,11 +372,11 @@ export const musicDefinition = {
                 vertical: false,
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
-                style: 'spacing: 10px; margin-top: 4px;',
+                style: `spacing: ${tokens.spacing.lg}px; margin-top: 4px;`,
             }));
 
             if (sizeMode === 'expanded') {
-                shuffleBtn = createIconButton('media-playlist-shuffle-symbolic', tokens, () => {
+                shuffleBtn = IconButton('shuffle', tokens, () => {
                     if (ctx.getSettings().sourceMode === 'local') {
                         ensureLocalPlayer();
                         localPlayer.toggleShuffle();
@@ -379,22 +389,21 @@ export const musicDefinition = {
                 controls.add_child(shuffleBtn);
             }
 
-            controls.add_child(createIconButton('media-skip-backward-symbolic', tokens, () => {
+            controls.add_child(IconButton('previous', tokens, () => {
                 if (ctx.getSettings().sourceMode === 'local') {
                     ensureLocalPlayer();
                     localPlayer.previous();
                 } else {
                     mpris.callMethod(activeBusName, 'Previous');
                 }
-            }, { size: 16 }));
+            }, { size: 15 }));
 
-            playIcon = new St.Icon({
-                icon_name: isPlaying ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic',
-                icon_size: 18,
-                style: 'color: #101114;',
-            });
+            playIcon = loadIcon(isPlaying ? 'pause' : 'play', 17, tokens.accentContrast);
             const playBtn = new St.Button({
-                style: `background-color: ${tokens.accent}; border-radius: 999px; width: 32px; height: 32px;`,
+                width: 36,
+                height: 36,
+                can_focus: true,
+                style: `background-color: ${tokens.accent}; border-radius: 999px; box-shadow: 0 4px 14px ${hexToRgba(tokens.accent, 0.36)};`,
                 child: playIcon,
             });
             playBtn.connect('clicked', () => {
@@ -407,17 +416,17 @@ export const musicDefinition = {
             });
             controls.add_child(playBtn);
 
-            controls.add_child(createIconButton('media-skip-forward-symbolic', tokens, () => {
+            controls.add_child(IconButton('next', tokens, () => {
                 if (ctx.getSettings().sourceMode === 'local') {
                     ensureLocalPlayer();
                     localPlayer.next();
                 } else {
                     mpris.callMethod(activeBusName, 'Next');
                 }
-            }, { size: 16 }));
+            }, { size: 15 }));
 
             if (sizeMode === 'expanded') {
-                repeatBtn = createIconButton('media-playlist-repeat-symbolic', tokens, () => {
+                repeatBtn = IconButton('repeat', tokens, () => {
                     if (ctx.getSettings().sourceMode === 'local') {
                         ensureLocalPlayer();
                         localPlayer.cycleRepeat();
@@ -451,9 +460,12 @@ export const musicDefinition = {
                 return GLib.SOURCE_CONTINUE;
             });
             if (!ctx.services.settingsManager.getBoolean('reduced-motion')) {
-                animTimerId = ctx.tracker.addTimeout(GLib.PRIORITY_LOW, 60, () => {
+                animTimerId = ctx.tracker.addTimeout(GLib.PRIORITY_LOW, 50, () => {
                     if (isPlaying && visualCanvas) {
-                        spinAngle = (spinAngle + 0.08) % (Math.PI * 2);
+                        spinAngle = (spinAngle + 0.07) % (Math.PI * 2);
+                        for (let i = 0; i < eqValues.length; i++) {
+                            eqValues[i] = 0.22 + 0.72 * Math.abs(Math.sin(spinAngle * 2.4 + i * 0.62));
+                        }
                         visualCanvas.queue_repaint();
                     }
                     return GLib.SOURCE_CONTINUE;
@@ -478,6 +490,7 @@ export const musicDefinition = {
                 ctx.tracker.removeTimer(animTimerId);
                 timerId = 0;
                 animTimerId = 0;
+                if (progress) { progress.destroy(); progress = null; }
                 if (localPlayer) {
                     localPlayer.destroy();
                     localPlayer = null;

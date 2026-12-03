@@ -21,22 +21,6 @@
       <default>-1</default>
       <summary>Control pill Y coordinate (-1 for auto-bottom)</summary>
     </key>
-    <key name="grid-cell-width" type="i">
-      <default>110</default>
-      <summary>Desktop grid cell width in pixels</summary>
-    </key>
-    <key name="grid-cell-height" type="i">
-      <default>110</default>
-      <summary>Desktop grid cell height in pixels</summary>
-    </key>
-    <key name="grid-spacing" type="i">
-      <default>14</default>
-      <summary>Spacing between grid cells in pixels</summary>
-    </key>
-    <key name="grid-margin" type="i">
-      <default>24</default>
-      <summary>Outer margin around desktop grid in pixels</summary>
-    </key>
     <key name="snap-to-grid" type="b">
       <default>true</default>
       <summary>Snap widgets to desktop grid</summary>
@@ -45,41 +29,13 @@
       <default>true</default>
       <summary>Prevent overlapping widgets on grid</summary>
     </key>
-    <key name="active-theme" type="s">
-      <default>'nexus-original'</default>
-      <summary>Active visual theme preset ID</summary>
-    </key>
     <key name="appearance-mode" type="s">
       <default>'system'</default>
-      <summary>Appearance mode: system, light, dark, auto</summary>
-    </key>
-    <key name="glass-mode" type="s">
-      <default>'regular'</default>
-      <summary>Liquid Glass mode: clear, regular, frosted</summary>
-    </key>
-    <key name="tint-enabled" type="b">
-      <default>false</default>
-      <summary>Enable monochrome tint mode</summary>
-    </key>
-    <key name="tint-color" type="s">
-      <default>'#76b984'</default>
-      <summary>Tint color hex</summary>
-    </key>
-    <key name="global-opacity" type="d">
-      <default>0.92</default>
-      <summary>Global widget surface opacity</summary>
-    </key>
-    <key name="global-radius" type="i">
-      <default>14</default>
-      <summary>Global widget corner radius in pixels</summary>
+      <summary>Appearance mode: system, light, dark</summary>
     </key>
     <key name="accent-color" type="s">
-      <default>'#82B88A'</default>
-      <summary>Global accent color hex</summary>
-    </key>
-    <key name="font-family" type="s">
-      <default>'Sans'</default>
-      <summary>Global widget font family</summary>
+      <default>'violet'</default>
+      <summary>Curated accent swatch ID: violet, blue, teal, green, orange, pink</summary>
     </key>
     <key name="reduced-motion" type="b">
       <default>false</default>

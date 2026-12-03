@@ -1,4 +1,5 @@
 import Adw from 'gi://Adw';
+import { createGtkIcon } from '../components/ui-helpers.js';
 
 export function buildAboutPage({ metadata }) {
     const page = new Adw.PreferencesPage({
@@ -11,18 +12,26 @@ export function buildAboutPage({ metadata }) {
         description: metadata.description || '',
     });
 
-    infoGroup.add(new Adw.ActionRow({
+    const verRow = new Adw.ActionRow({
         title: 'Version',
-        subtitle: `${metadata['version-name'] || '1.0.0'} (GNOME Shell ${(metadata['shell-version'] || []).join(', ')})`,
-    }));
-    infoGroup.add(new Adw.ActionRow({
+        subtitle: `${metadata['version-name'] || '1.0.0'} · GNOME Shell ${(metadata['shell-version'] || []).join(', ')}`,
+    });
+    verRow.add_prefix(createGtkIcon('sparkles', 18));
+    infoGroup.add(verRow);
+
+    const uuidRow = new Adw.ActionRow({
         title: 'Extension UUID',
         subtitle: metadata.uuid,
-    }));
-    infoGroup.add(new Adw.ActionRow({
+    });
+    uuidRow.add_prefix(createGtkIcon('grid', 18));
+    infoGroup.add(uuidRow);
+
+    const licRow = new Adw.ActionRow({
         title: 'License',
         subtitle: 'GNU General Public License v3.0 (GPL-3.0)',
-    }));
+    });
+    licRow.add_prefix(createGtkIcon('shield', 18));
+    infoGroup.add(licRow);
     page.add(infoGroup);
 
     const creditsGroup = new Adw.PreferencesGroup({

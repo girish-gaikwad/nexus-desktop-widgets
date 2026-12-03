@@ -1,25 +1,124 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import { WIDGET_CATALOG } from '../../widgets/catalog.js';
-import { THEME_LIST } from '../../themes/presets/index.js';
+import { LayoutEngine, layoutFor } from '../../core/layout-engine.js';
+import { createGtkIcon } from '../components/ui-helpers.js';
 
-function openInstanceConfigDialog(parentWindow, inst, def, persistence, onChanged) {
+const LAYOUT_SPAN_PRESETS = {
+    strip: { colSpan: 4, rowSpan: 1, label: 'Strip' },
+    compact: { colSpan: 2, rowSpan: 2, label: 'Compact' },
+    wide: { colSpan: 4, rowSpan: 2, label: 'Wide' },
+    tall: { colSpan: 3, rowSpan: 3, label: 'Tall' },
+    large: { colSpan: 4, rowSpan: 3, label: 'Large' },
+};
+
+function openInstanceConfigDialog(parentWindow, instId, def, persistence, onChanged) {
+    const liveInst = persistence.getInstance(instId);
+    if (!liveInst) return;
+
+    const engine = new LayoutEngine();
+    const workArea = { x: 0, y: 32, width: 1920, height: 1048 };
+
     const win = new Adw.PreferencesWindow({
-        title: `Configure ${def?.name || inst.widgetType}`,
+        title: `Configure ${def?.name || liveInst.widgetType}`,
         transient_for: parentWindow,
         modal: true,
-        default_width: 480,
-        default_height: 540,
+        default_width: 500,
+        default_height: 560,
     });
 
     const page = new Adw.PreferencesPage();
+
+    // Size & Lock group
+    const layoutGroup = new Adw.PreferencesGroup({
+        title: 'Size & Placement',
+    });
+
+    const currentSettings = { ...(def?.defaultSettings || {}), ...(liveInst.settings || {}) };
+    const allowedLayouts = engine.getEffectiveConstraints(def, currentSettings, workArea).allowedLayouts;
+
+    const sizeRow = new Adw.ActionRow({
+        title: 'Size Class',
+        subtitle: `Current span: ${liveInst.colSpan}×${liveInst.rowSpan}`,
+    });
+    const sizeBox = new Gtk.Box({
+        orientation: Gtk.Orientation.HORIZONTAL,
+        valign: Gtk.Align.CENTER,
+        css_classes: ['linked'],
+    });
+
+    const activeLayout = layoutFor(liveInst.colSpan, liveInst.rowSpan);
+    const sizeBtns = new Map();
+    for (const layoutId of allowedLayouts) {
+        const preset = LAYOUT_SPAN_PRESETS[layoutId];
+        if (!preset) continue;
+        const clamped = engine.clampSpanToValid(preset.colSpan, preset.rowSpan, def, workArea, currentSettings);
+        const btn = new Gtk.ToggleButton({
+            label: preset.label,
+            active: activeLayout === layoutId,
+        });
+        btn.connect('toggled', () => {
+            if (!btn.active) {
+                const cur = persistence.getInstance(instId);
+                if (cur && layoutFor(cur.colSpan, cur.rowSpan) === layoutId) btn.active = true;
+                return;
+            }
+            const cur = persistence.getInstance(instId);
+            if (!cur) return;
+            const targetSpan = engine.clampSpanToValid(preset.colSpan, preset.rowSpan, def, workArea, currentSettings);
+            const others = persistence.getInstances();
+            let col = cur.col;
+            let row = cur.row;
+            const candidate = { col, row, colSpan: targetSpan.colSpan, rowSpan: targetSpan.rowSpan, visible: true };
+            if (engine.hasCollision(candidate, others, instId)) {
+                const spot = engine.findEmptySpot(targetSpan.colSpan, targetSpan.rowSpan, others, workArea, instId);
+                col = spot.col;
+                row = spot.row;
+            }
+            const rect = engine.cellRectToPixels(col, row, targetSpan.colSpan, targetSpan.rowSpan, workArea);
+            persistence.updateInstance(instId, {
+                col: rect.col,
+                row: rect.row,
+                colSpan: rect.colSpan,
+                rowSpan: rect.rowSpan,
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+            });
+            persistence.save();
+            sizeRow.set_subtitle(`Current span: ${rect.colSpan}×${rect.rowSpan}`);
+            for (const [k, other] of sizeBtns.entries()) {
+                if (k !== layoutId) other.active = false;
+            }
+            onChanged();
+        });
+        sizeBtns.set(layoutId, btn);
+        sizeBox.append(btn);
+        void clamped;
+    }
+    sizeRow.add_suffix(sizeBox);
+    layoutGroup.add(sizeRow);
+
+    const lockRow = new Adw.SwitchRow({
+        title: 'Lock Position & Size',
+        subtitle: 'Prevent dragging or resizing this widget',
+        active: Boolean(liveInst.locked),
+    });
+    lockRow.connect('notify::active', () => {
+        persistence.updateInstance(instId, { locked: lockRow.active });
+        persistence.save();
+        onChanged();
+    });
+    layoutGroup.add(lockRow);
+    page.add(layoutGroup);
+
+    // Settings Group
     const settingsGroup = new Adw.PreferencesGroup({
         title: 'Widget Settings',
     });
 
-    const currentSettings = { ...(def?.defaultSettings || {}), ...(inst.settings || {}) };
     const schema = def?.configSchema || {};
-
     if (Object.keys(schema).length === 0) {
         settingsGroup.add(new Adw.ActionRow({
             title: 'No additional settings',
@@ -28,14 +127,50 @@ function openInstanceConfigDialog(parentWindow, inst, def, persistence, onChange
     }
 
     for (const [key, field] of Object.entries(schema)) {
-        if (field.type === 'boolean') {
+        if (field.type === 'segmented') {
+            const row = new Adw.ActionRow({
+                title: field.label,
+                subtitle: 'Default surface, solid accent fill, or inverse contrast',
+            });
+            const box = new Gtk.Box({
+                orientation: Gtk.Orientation.HORIZONTAL,
+                valign: Gtk.Align.CENTER,
+                css_classes: ['linked'],
+            });
+            const currentVal = currentSettings[key] || field.options[0];
+            const btns = new Map();
+            for (const opt of field.options) {
+                const label = opt.charAt(0).toUpperCase() + opt.slice(1);
+                const btn = new Gtk.ToggleButton({
+                    label,
+                    active: currentVal === opt,
+                });
+                btn.connect('toggled', () => {
+                    if (!btn.active) {
+                        if (currentSettings[key] === opt) btn.active = true;
+                        return;
+                    }
+                    currentSettings[key] = opt;
+                    for (const [k, other] of btns.entries()) {
+                        if (k !== opt) other.active = false;
+                    }
+                    persistence.updateInstance(instId, { settings: { ...currentSettings } });
+                    persistence.save();
+                    onChanged();
+                });
+                btns.set(opt, btn);
+                box.append(btn);
+            }
+            row.add_suffix(box);
+            settingsGroup.add(row);
+        } else if (field.type === 'boolean') {
             const row = new Adw.SwitchRow({
                 title: field.label,
                 active: Boolean(currentSettings[key]),
             });
             row.connect('notify::active', () => {
                 currentSettings[key] = row.active;
-                persistence.updateInstance(inst.id, { settings: currentSettings });
+                persistence.updateInstance(instId, { settings: { ...currentSettings } });
                 persistence.save();
                 onChanged();
             });
@@ -52,7 +187,7 @@ function openInstanceConfigDialog(parentWindow, inst, def, persistence, onChange
             });
             row.connect('notify::value', () => {
                 currentSettings[key] = Math.round(row.value);
-                persistence.updateInstance(inst.id, { settings: currentSettings });
+                persistence.updateInstance(instId, { settings: { ...currentSettings } });
                 persistence.save();
                 onChanged();
             });
@@ -67,7 +202,7 @@ function openInstanceConfigDialog(parentWindow, inst, def, persistence, onChange
             });
             row.connect('notify::selected', () => {
                 currentSettings[key] = field.options[row.selected];
-                persistence.updateInstance(inst.id, { settings: currentSettings });
+                persistence.updateInstance(instId, { settings: { ...currentSettings } });
                 persistence.save();
                 onChanged();
             });
@@ -79,18 +214,51 @@ function openInstanceConfigDialog(parentWindow, inst, def, persistence, onChange
             });
             row.connect('changed', () => {
                 currentSettings[key] = row.text;
-                persistence.updateInstance(inst.id, { settings: currentSettings });
+                persistence.updateInstance(instId, { settings: { ...currentSettings } });
                 persistence.save();
             });
             settingsGroup.add(row);
-        } else if (field.type === 'string' || field.type === 'folder') {
+        } else if (field.type === 'folder') {
+            const row = new Adw.EntryRow({
+                title: field.label,
+                text: String(currentSettings[key] || ''),
+            });
+            const pickBtn = new Gtk.Button({
+                child: createGtkIcon('folder', 15),
+                valign: Gtk.Align.CENTER,
+                css_classes: ['flat'],
+                tooltip_text: 'Choose folder',
+            });
+            pickBtn.connect('clicked', () => {
+                if (typeof Gtk.FileDialog === 'function') {
+                    const dialog = new Gtk.FileDialog({ title: field.label });
+                    dialog.select_folder(win, null, (dlg, res) => {
+                        try {
+                            const folder = dlg.select_folder_finish(res);
+                            const path = folder?.get_path?.();
+                            if (path) row.set_text(path);
+                        } catch (_e) {
+                            // Cancelled
+                        }
+                    });
+                }
+            });
+            row.add_suffix(pickBtn);
+            row.connect('changed', () => {
+                currentSettings[key] = row.text;
+                persistence.updateInstance(instId, { settings: { ...currentSettings } });
+                persistence.save();
+                onChanged();
+            });
+            settingsGroup.add(row);
+        } else if (field.type === 'string') {
             const row = new Adw.EntryRow({
                 title: field.label,
                 text: String(currentSettings[key] || ''),
             });
             row.connect('changed', () => {
                 currentSettings[key] = row.text;
-                persistence.updateInstance(inst.id, { settings: currentSettings });
+                persistence.updateInstance(instId, { settings: { ...currentSettings } });
                 persistence.save();
                 onChanged();
             });
@@ -99,53 +267,11 @@ function openInstanceConfigDialog(parentWindow, inst, def, persistence, onChange
     }
 
     page.add(settingsGroup);
-
-    // Per-widget theme override group
-    const themeGroup = new Adw.PreferencesGroup({
-        title: 'Per-Widget Theme Override',
-        description: 'Override the global theme for this widget instance only.',
-    });
-
-    const themeNames = ['Use Global Theme', ...THEME_LIST.map(t => t.name)];
-    const themeIds = ['', ...THEME_LIST.map(t => t.id)];
-    const curOverrideId = inst.themeOverride?.themeId || '';
-    const themeCombo = new Adw.ComboRow({
-        title: 'Theme Preset',
-        model: Gtk.StringList.new(themeNames),
-        selected: Math.max(0, themeIds.indexOf(curOverrideId)),
-    });
-    themeCombo.connect('notify::selected', () => {
-        const chosen = themeIds[themeCombo.selected];
-        const nextOverride = chosen ? { ...(inst.themeOverride || {}), themeId: chosen } : null;
-        persistence.updateInstance(inst.id, { themeOverride: nextOverride });
-        persistence.save();
-        onChanged();
-    });
-    themeGroup.add(themeCombo);
-
-    const resetRow = new Adw.ActionRow({
-        title: 'Reset to Theme Default',
-        subtitle: 'Clear all per-widget visual overrides',
-    });
-    const resetBtn = new Gtk.Button({
-        label: 'Reset',
-        valign: Gtk.Align.CENTER,
-    });
-    resetBtn.connect('clicked', () => {
-        persistence.updateInstance(inst.id, { themeOverride: null });
-        persistence.save();
-        themeCombo.selected = 0;
-        onChanged();
-    });
-    resetRow.add_suffix(resetBtn);
-    themeGroup.add(resetRow);
-
-    page.add(themeGroup);
     win.add(page);
     win.present();
 }
 
-export function buildLayoutPage({ window, persistence }) {
+export function buildLayoutPage({ window, persistence, onLayoutChanged }) {
     const page = new Adw.PreferencesPage({
         title: 'Desktop Layout',
         icon_name: 'view-grid-symbolic',
@@ -168,9 +294,10 @@ export function buildLayoutPage({ window, persistence }) {
         const instances = persistence.getInstances();
         if (instances.length === 0) {
             const empty = new Adw.ActionRow({
-                title: 'No widgets on desktop',
-                subtitle: 'Add widgets from the Widget Library tab.',
+                title: 'No widgets placed on desktop',
+                subtitle: 'Add widgets from the Widget Library tab or the desktop Control Pill.',
             });
+            empty.add_prefix(createGtkIcon('grid', 18));
             group.add(empty);
             rows.push(empty);
             return;
@@ -178,14 +305,15 @@ export function buildLayoutPage({ window, persistence }) {
 
         for (const inst of instances) {
             const def = WIDGET_CATALOG.find(w => w.id === inst.widgetType);
+            const cardStyle = inst.settings?.cardStyle || 'default';
             const row = new Adw.ActionRow({
                 title: def?.name || inst.widgetType,
-                subtitle: `${inst.id}  •  Grid (${inst.col}, ${inst.row})  •  Span ${inst.colSpan}×${inst.rowSpan}`,
-                icon_name: def?.icon || 'view-grid-symbolic',
+                subtitle: `${inst.id} · Grid (${inst.col}, ${inst.row}) · Span ${inst.colSpan}×${inst.rowSpan} · ${cardStyle}`,
             });
+            row.add_prefix(createGtkIcon(def?.icon || 'grid', 18));
 
             const lockBtn = new Gtk.ToggleButton({
-                icon_name: inst.locked ? 'changes-prevent-symbolic' : 'changes-allow-symbolic',
+                child: createGtkIcon(inst.locked ? 'lock' : 'unlock', 15),
                 active: Boolean(inst.locked),
                 valign: Gtk.Align.CENTER,
                 tooltip_text: 'Lock widget',
@@ -193,20 +321,24 @@ export function buildLayoutPage({ window, persistence }) {
             lockBtn.connect('toggled', () => {
                 persistence.updateInstance(inst.id, { locked: lockBtn.active });
                 persistence.save();
-                lockBtn.icon_name = lockBtn.active ? 'changes-prevent-symbolic' : 'changes-allow-symbolic';
+                lockBtn.set_child(createGtkIcon(lockBtn.active ? 'lock' : 'unlock', 15));
+                if (onLayoutChanged) onLayoutChanged();
             });
 
             const configBtn = new Gtk.Button({
-                icon_name: 'emblem-system-symbolic',
+                child: createGtkIcon('settings', 15),
                 valign: Gtk.Align.CENTER,
                 tooltip_text: 'Configure widget',
             });
             configBtn.connect('clicked', () => {
-                openInstanceConfigDialog(window, inst, def, persistence, rebuild);
+                openInstanceConfigDialog(window, inst.id, def, persistence, () => {
+                    rebuild();
+                    if (onLayoutChanged) onLayoutChanged();
+                });
             });
 
             const delBtn = new Gtk.Button({
-                icon_name: 'user-trash-symbolic',
+                child: createGtkIcon('trash', 15),
                 valign: Gtk.Align.CENTER,
                 css_classes: ['destructive-action'],
                 tooltip_text: 'Remove widget',
@@ -214,6 +346,7 @@ export function buildLayoutPage({ window, persistence }) {
             delBtn.connect('clicked', () => {
                 persistence.removeInstance(inst.id);
                 rebuild();
+                if (onLayoutChanged) onLayoutChanged();
             });
 
             row.add_suffix(lockBtn);
